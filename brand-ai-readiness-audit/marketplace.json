@@ -1,0 +1,29 @@
+{
+  "name": "brand-ai-readiness-audit",
+  "version": "0.1.0",
+  "description": "Audits a website for off-site AI-discoverability and on-site engagement problems, and emits a single evidence-backed report of findings plus prioritized suggested actions. Recommend-only: never modifies the audited site.",
+  "license": "MIT",
+  "skills": [
+    {
+      "id": "audit-orchestrator",
+      "path": "skills/audit-orchestrator",
+      "entrypoint": true,
+      "description": "Entrypoint. Receives the audit request, dispatches the three detector skills within a shared scan budget, then aggregates, deduplicates and prioritizes their output into the final audit report."
+    },
+    {
+      "id": "crawl-render-audit",
+      "path": "skills/crawl-render-audit",
+      "description": "Detects why a crawler cannot reach, read, or extract facts from the site: robots and canonical rules, JS-render gaps, missing or invalid structured data, and facts that are never stated in plain extractable text."
+    },
+    {
+      "id": "freshness-corroboration",
+      "path": "skills/freshness-corroboration",
+      "description": "Detects why an assistant repeats outdated or untrusted facts about the brand: stale or absent modification signals, superseded claims that are better corroborated across the web than current ones, and entity-identity ambiguity."
+    },
+    {
+      "id": "engagement-audit",
+      "path": "skills/engagement-audit",
+      "description": "Detects why visitors arriving mid-journey from an AI assistant do not stay: weak orientation and context continuity, excessive navigation depth, dead ends, and unclear next steps."
+    }
+  ]
+}

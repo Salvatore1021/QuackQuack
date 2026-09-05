@@ -1,0 +1,12 @@
+# Runtime dependencies — these ship inside the submission zip.
+#
+# Deliberately minimal: the audit needs to fetch pages and parse HTML, nothing
+# more. No ML libraries, no headless browser (both would blow the 50 MB cap and
+# the < 5 min runtime budget). JS-render gaps are detected heuristically instead.
+#
+# Lower bounds rather than exact pins: the grading sandbox may already have these
+# installed, and an exact pin would force a needless reinstall or fail against a
+# newer patch release. Nothing here uses an API newer than the floor.
+
+requests>=2.31,<3
+beautifulsoup4>=4.12,<5

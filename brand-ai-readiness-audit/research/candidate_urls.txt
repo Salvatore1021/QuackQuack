@@ -1,0 +1,33 @@
+# Candidate URLs for Step 3 triage. One per line; # lines ignored.
+# Sourced via web search (Method 2), not from memory — all verified as live
+# search results. Mixed deliberately across verticals and likely conditions.
+
+# --- E-commerce (India D2C / retail) ---
+https://baccabucci.com
+https://baccabucci.com/collections/men
+https://www.metroshoes.com
+https://theobroma.in
+
+# --- SaaS (pricing pages are the most render-gap-prone) ---
+https://linear.app
+https://linear.app/pricing
+https://basecamp.com
+https://basecamp.com/pricing
+https://clickup.com
+https://asana.com
+https://www.notion.so
+https://www.wrike.com
+
+# --- Local business (thin content / facts-in-images likely) ---
+https://freshbakedgoodness.com
+https://freshbakedgoodness.com/order-online/
+https://doonbakers.com
+https://www.nickyscafe.in
+https://chennai.cakewalk.co.in
+https://www.moonbakes.co.in
+
+# --- Content / blog / aggregator ---
+https://www.d2cstory.com
+https://saastruecost.com
+https://crozdesk.com
+https://www.indianretailer.com

@@ -1,0 +1,23 @@
+url,final_url,condition,reason,text_to_code_ratio,word_count,image_count,lang,jsonld_types,jsonld_invalid_count
+https://baccabucci.com,https://baccabucci.com/,ssr_valid_jsonld,"valid types: ('Brand', 'BreadcrumbList', 'EntryPoint', 'ListItem', 'Offer', 'Organization', 'Product', 'ProductGroup', 'SearchAction', 'WebSite')",0.01004,3336,378,en,Brand;BreadcrumbList;EntryPoint;ListItem;Offer;Organization;Product;ProductGroup;SearchAction;WebSite,0
+https://baccabucci.com/collections/men,https://baccabucci.com/collections/men,ssr_valid_jsonld,"valid types: ('BreadcrumbList', 'ItemList', 'ListItem', 'Offer', 'Organization')",0.00768,1671,152,en,BreadcrumbList;ItemList;ListItem;Offer;Organization,0
+https://www.metroshoes.com,https://www.metroshoes.com/,ssr_valid_jsonld,"valid types: ('Answer', 'ContactPoint', 'EntryPoint', 'FAQPage', 'OnlineStore', 'Organization', 'PostalAddress', 'Question', 'SearchAction', 'WebSite')",0.00913,1758,40,en,Answer;ContactPoint;EntryPoint;FAQPage;OnlineStore;Organization;PostalAddress;Question;SearchAction;WebSite,0
+https://theobroma.in,https://theobroma.in/,ssr_valid_jsonld,"valid types: ('ItemList', 'Organization', 'PostalAddress', 'SearchAction', 'SiteNavigationElement', 'WebSite')",0.01259,539,45,en,ItemList;Organization;PostalAddress;SearchAction;SiteNavigationElement;WebSite,0
+https://linear.app,https://linear.app/,uncertain,"text_to_code_ratio=0.0079, word_count=1640 - review manually",0.00794,1640,38,en,,0
+https://linear.app/pricing,https://linear.app/pricing,uncertain,"text_to_code_ratio=0.0036, word_count=404 - review manually",0.0036,404,0,en,WebPage,0
+https://basecamp.com,https://basecamp.com/,uncertain,"text_to_code_ratio=0.1269, word_count=1161 - review manually",0.1269,1161,19,en,ItemList;SiteNavigationElement;WebPage;WebSite,0
+https://basecamp.com/pricing,https://basecamp.com/pricing,uncertain,"text_to_code_ratio=0.1908, word_count=2102 - review manually",0.19076,2102,0,en,ItemList;SiteNavigationElement;WebPage;WebSite,0
+https://clickup.com,https://clickup.com/,ssr_valid_jsonld,"valid types: ('ContactPoint', 'Organization', 'PostalAddress')",0.01519,1796,236,,ContactPoint;Organization;PostalAddress,0
+https://asana.com,https://asana.com/,ssr_valid_jsonld,"valid types: ('BreadcrumbList', 'ContactPoint', 'ListItem', 'Organization', 'Person', 'WebSite')",0.0103,1253,215,en,BreadcrumbList;ContactPoint;ListItem;Organization;Person;WebSite,0
+https://www.notion.so,https://www.notion.com/,uncertain,"text_to_code_ratio=0.0106, word_count=404 - review manually",0.01061,404,58,en-us,,0
+https://www.wrike.com,https://www.wrike.com/,ssr_valid_jsonld,"valid types: ('AggregateRating', 'Brand', 'ImageObject', 'Organization', 'Product', 'WebSite')",0.01092,2080,67,en,AggregateRating;Brand;ImageObject;Organization;Product;WebSite,0
+https://freshbakedgoodness.com,https://freshbakedgoodness.com/,broken_structured_data,1 invalid JSON-LD block(s),0.02108,227,16,,,1
+https://freshbakedgoodness.com/order-online/,https://freshbakedgoodness.com/order-online/,thin_content,word_count=146,0.00189,146,2,en,,0
+https://doonbakers.com,https://doonbakers.com/,uncertain,"text_to_code_ratio=0.0482, word_count=4569 - review manually",0.04823,4569,147,en-US,,0
+https://www.nickyscafe.in,https://www.nickyscafe.in/,uncertain,"text_to_code_ratio=0.0012, word_count=371 - review manually",0.00117,371,45,en,EntryPoint;GeoCoordinates;OpeningHoursSpecification;PostalAddress;Restaurant;SearchAction;WebSite,0
+https://chennai.cakewalk.co.in,https://chennai.cakewalk.co.in/,uncertain,"text_to_code_ratio=0.0375, word_count=604 - review manually",0.03751,604,37,en,,0
+https://www.moonbakes.co.in,https://www.moonbakes.co.in/,ssr_valid_jsonld,"valid types: ('Organization', 'SearchAction', 'WebSite')",0.02441,894,24,en,Organization;SearchAction;WebSite,0
+https://www.d2cstory.com,https://www.d2cstory.com/,ssr_valid_jsonld,"valid types: ('ImageObject', 'Organization', 'WebPage', 'WebSite')",0.05648,829,38,en,ImageObject;Organization;WebPage;WebSite,0
+https://saastruecost.com,https://saastruecost.com/,ssr_valid_jsonld,"valid types: ('EntryPoint', 'Organization', 'Person', 'SearchAction', 'SiteNavigationElement', 'WebPage', 'WebSite')",0.24932,956,17,en,EntryPoint;Organization;Person;SearchAction;SiteNavigationElement;WebPage;WebSite,0
+https://crozdesk.com,https://crozdesk.com/,ssr_valid_jsonld,"valid types: ('ContactPoint', 'Organization', 'SearchAction')",0.04868,785,35,en-GB,ContactPoint;Organization;SearchAction,0
+https://www.indianretailer.com,https://www.indianretailer.com/,ssr_valid_jsonld,"valid types: ('ContactPoint', 'Organization', 'PostalAddress', 'SearchAction', 'WebSite')",0.08051,1170,94,en,ContactPoint;Organization;PostalAddress;SearchAction;WebSite,0

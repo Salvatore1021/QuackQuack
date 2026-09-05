@@ -1,0 +1,19 @@
+# Development dependencies — NEVER shipped in the submission zip.
+# tools/package_marketplace.py stages only requirements.txt.
+
+-r requirements.txt
+
+# Test runner
+pytest>=8.0,<9
+
+# Validates that common/schema.py and report-schema.json agree with each other.
+# This is the guard against schema drift: the runtime validator in schema.py is
+# hand-written and dependency-free (so the shipped artifact stays light), which
+# means there are two definitions of the contract. The dev-only jsonschema check
+# is what keeps them from diverging.
+jsonschema>=4.20,<5
+
+# Optional, calibration only. Used during development to generate ground-truth
+# "does this page actually require JS to render?" labels for tuning the
+# render_gap heuristic thresholds. Never imported by any shipped code.
+# playwright>=1.40

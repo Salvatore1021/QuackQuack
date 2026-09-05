@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/brand-ai-readiness-audit/report-schema.json",
+  "title": "Brand AI-Readiness Audit Report",
+  "description": "Canonical output contract for the audit-orchestrator entrypoint skill. A superset of the contest's required floor schema: every required field from the floor is present, plus five additions documented in the 'x-extensions' note below.",
+
+  "x-extensions": {
+    "severity_tiers": "The floor schema shows critical/high/medium. This schema adds 'low' and 'info' so that minor real defects have a home and summary counts always reconcile against total_findings.",
+    "proactive_recommendations": "Beyond-defect improvements live in their own array rather than in findings[]. The contest defines findings as problems found, and separately allows suggested actions that go beyond detected problems. Keeping them separate stops total_findings being inflated with non-problems.",
+    "coverage": "Records which checks ran and which were skipped, with reasons. Without it, a skipped check is indistinguishable from a check that found nothing - a silent false negative.",
+    "category": "Splits each finding into the discoverability or engagement half of the problem, so the report can be read by concern.",
+    "source_skill": "Names which skill produced each finding, for tracing false positives back to the check that raised them."
+  },
+
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["site", "audited_at", "summary", "findings"],
+
+  "properties": {
+    "site": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Registrable domain or origin that was audited, e.g. 'example.com'."
+    },
+
+    "audited_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+      "description": "UTC timestamp, RFC 3339 with a literal Z and no fractional seconds. Fixed format so repeat runs differ only in the timestamp value, never its shape."
+    },
+
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total_findings", "critical", "high", "medium", "low", "info", "total_recommendations"],
+      "description": "Counts derived from findings[] and proactive_recommendations[]. Never authored by hand: the five severity counts must sum exactly to total_findings.",
+      "properties": {
+        "total_findings": { "type": "integer", "minimum": 0 },
+        "critical": { "type": "integer", "minimum": 0 },
+        "high": { "type": "integer", "minimum": 0 },
+        "medium": { "type": "integer", "minimum": 0 },
+        "low": { "type": "integer", "minimum": 0 },
+        "info": { "type": "integer", "minimum": 0 },
+        "total_recommendations": { "type": "integer", "minimum": 0 }
+      }
+    },
+
+    "findings": {
+      "type": "array",
+      "description": "Problems detected, with evidence. Ordered by severity (critical first), then by id, so repeat runs on unchanged input produce byte-identical output.",
+      "items": { "$ref": "#/$defs/finding" }
+    },
+
+    "proactive_recommendations": {
+      "type": "array",
+      "description": "Improvements that would strengthen discoverability or engagement even though no defect was detected. Not counted in total_findings.",
+      "items": { "$ref": "#/$defs/recommendation" }
+    },
+
+    "coverage": {
+      "$ref": "#/$defs/coverage"
+    }
+  },
+
+  "$defs": {
+    "severity": {
+      "enum": ["critical", "high", "medium", "low", "info"]
+    },
+
+    "priority": {
+      "enum": ["critical", "high", "medium", "low"],
+      "description": "Action urgency. Has no 'info' tier: an action worth listing is worth doing, and an info-severity finding maps to a low-priority action."
+    },
+
+    "category": {
+      "enum": ["discoverability", "engagement"]
+    },
+
+    "source_skill": {
+      "enum": [
+        "crawl-render-audit",
+        "freshness-corroboration",
+        "engagement-audit",
+        "audit-orchestrator"
+      ]
+    },
+
+    "suggested_action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "priority"],
+      "properties": {
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What to change, in one imperative sentence a non-expert could act on."
+        },
+        "priority": { "$ref": "#/$defs/priority" },
+        "details": {
+          "type": "string",
+          "description": "Optional: how to make the change - the specific markup, header, or structural fix."
+        }
+      }
+    },
+
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "severity", "evidence", "suggested_action", "category", "source_skill"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^F-\\d{3,}$",
+          "description": "Stable within a report, e.g. 'F-001'."
+        },
+        "title": { "type": "string", "minLength": 1 },
+        "severity": { "$ref": "#/$defs/severity" },
+        "evidence": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What was actually observed, stated in checkable terms - counts, URLs, header values. Never a restatement of the title."
+        },
+        "suggested_action": { "$ref": "#/$defs/suggested_action" },
+        "category": { "$ref": "#/$defs/category" },
+        "source_skill": { "$ref": "#/$defs/source_skill" },
+        "affected_urls": {
+          "type": "array",
+          "description": "Optional sample of URLs the evidence was drawn from. A sample, not an exhaustive list.",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+
+    "recommendation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "rationale", "suggested_action", "category", "source_skill"],
+      "description": "A beyond-defect improvement. Carries a rationale rather than evidence, and deliberately has no severity - nothing is broken.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^R-\\d{3,}$"
+        },
+        "title": { "type": "string", "minLength": 1 },
+        "rationale": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why this would help, tied to how discovery or engagement actually works - not a generic best practice."
+        },
+        "suggested_action": { "$ref": "#/$defs/suggested_action" },
+        "category": { "$ref": "#/$defs/category" },
+        "source_skill": { "$ref": "#/$defs/source_skill" }
+      }
+    },
+
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["checks_run", "checks_skipped"],
+      "description": "Disclosed scope. A report that omits a check without saying so implicitly claims that check found nothing.",
+      "properties": {
+        "checks_run": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "checks_skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["check", "reason"],
+            "properties": {
+              "check": { "type": "string", "minLength": 1 },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Why it did not run, e.g. 'scan budget exhausted before dispatch' or 'no web search tool available to this agent'."
+              }
+            }
+          }
+        },
+        "pages_fetched": { "type": "integer", "minimum": 0 },
+        "robots_disallowed_paths": { "type": "integer", "minimum": 0 },
+        "elapsed_seconds": { "type": "number", "minimum": 0 }
+      }
+    }
+  }
+}
