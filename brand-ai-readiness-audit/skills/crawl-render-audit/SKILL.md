@@ -37,7 +37,7 @@ Off-site discoverability failures usually surface here.
 
 ## Procedure
 
-Five checks run in a fixed order over the shared crawl. Each returns a list of
+Seven checks run in a fixed order over the shared crawl. Each returns a list of
 `Finding` objects and the next counter value.
 
 1. **`crawlability`** (`scripts/checks/crawlability.py`)
@@ -72,11 +72,25 @@ Five checks run in a fixed order over the shared crawl. Each returns a list of
    - **medium** — image-heavy pages (`image_count >= 5` and `word_count < 200`)
      where facts likely live in pixels a crawler cannot OCR.
 
-5. **`sitemap_health`** (`scripts/checks/sitemap_health.py`)
+5. **`orphaned_pages`** (`scripts/checks/orphaned_pages.py`)
+   - **medium** — a template-majority of sampled pages was reached only via
+     sitemap fill, never by walking internal links. AI assistants that
+     discover pages by walking the link graph never surface these.
+
+6. **`sitemap_health`** (`scripts/checks/sitemap_health.py`)
    - **high** — no sitemap discovered at any conventional location or in
      robots.txt.
    - **medium** — sitemap present but `<lastmod>` coverage < 50%.
    - **medium** — sitemap fetched but parse errors surfaced.
+   - **medium** — spot-check of up to 5 sitemap URLs returns 4xx on ≥ 40%
+     (dead entries in the sitemap).
+
+7. **`js_dependent_content`** (`scripts/checks/js_dependent_content.py`)
+   - **high** — **only fires in `--render` mode.** A page-majority of URLs
+     has raw HTML word_count < 300 but a rendered word_count ≥ 5x the raw.
+     Content is assembled client-side; every non-JS-executing crawler sees a
+     shell. Distinct from `render_gap` because it uses the Playwright pass
+     as ground truth rather than raw-only heuristics.
 
 ## Output
 

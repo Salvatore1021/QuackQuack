@@ -35,7 +35,7 @@ Same as `crawl-render-audit`: `crawl_result`, `sitemap`, `fetcher`, optional
 
 ## Procedure
 
-Two checks run, plus one deliberately-skipped check that is recorded in
+Three checks run, plus one deliberately-skipped check that is recorded in
 coverage.
 
 1. **`modification_signals`** (`scripts/checks/modification_signals.py`)
@@ -55,7 +55,13 @@ coverage.
      social). Assistants have no independent corroboration for the identity
      claim.
 
-3. **`superseded_claims_corroboration`** — **skipped by design.** Cross-checking
+3. **`fact_freshness_delta`** (`scripts/checks/fact_freshness_delta.py`)
+   - **medium** — on a page-majority, the three modification signals (HTTP
+     `Last-Modified`, JSON-LD `dateModified`, sitemap `<lastmod>`) diverge
+     by more than 180 days. An assistant citing the stale signal repeats a
+     superseded "last updated" claim.
+
+4. **`superseded_claims_corroboration`** — **skipped by design.** Cross-checking
    whether external sources still repeat a stale fact requires querying live
    assistants (ChatGPT / Perplexity / Gemini) and Google, none of which the
    marketplace can call autonomously without violating the recommend-only

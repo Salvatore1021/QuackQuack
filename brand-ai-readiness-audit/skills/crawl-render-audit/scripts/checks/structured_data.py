@@ -55,6 +55,21 @@ def check_structured_data(
                     "content pages."
                 ),
                 priority="high",
+                details=(
+                    "Minimal homepage block:\n"
+                    "  <script type=\"application/ld+json\">\n"
+                    "  { \"@context\": \"https://schema.org\",\n"
+                    "    \"@type\": \"Organization\",\n"
+                    "    \"name\": \"<Brand>\",\n"
+                    "    \"url\": \"https://<host>/\",\n"
+                    "    \"logo\": \"https://<host>/logo.png\",\n"
+                    "    \"sameAs\": [ \"https://www.linkedin.com/company/...\",\n"
+                    "                 \"https://twitter.com/...\" ] }\n"
+                    "  </script>\n"
+                    "Then add Product / Article / FAQPage blocks on the "
+                    "matching templates. Validate at validator.schema.org before shipping."
+                ),
+                effort="template-change",
             ),
             category="discoverability",
             source_skill="crawl-render-audit",
@@ -86,6 +101,14 @@ def check_structured_data(
                     "unescaped quote invalidates the whole block."
                 ),
                 priority="high",
+                details=(
+                    "Add validator.schema.org to your deployment checklist, or "
+                    "wire a JSON parse in CI over every rendered template's "
+                    "ld+json block. Most breakage in the wild is unescaped "
+                    "quotes in prose fields (name, description) or trailing "
+                    "commas leaking in from a template partial."
+                ),
+                effort="quick-win",
             ),
             category="discoverability",
             source_skill="crawl-render-audit",
@@ -112,6 +135,14 @@ def check_structured_data(
                     "official social profiles."
                 ),
                 priority="medium",
+                details=(
+                    "For a physical business use LocalBusiness with address, "
+                    "geo, openingHoursSpecification, telephone. For a purely "
+                    "online brand use Organization with founder, foundingDate, "
+                    "sameAs pointing at LinkedIn, Wikipedia if any, Crunchbase, "
+                    "official Twitter/X and Facebook profiles."
+                ),
+                effort="quick-win",
             ),
             category="discoverability",
             source_skill="crawl-render-audit",

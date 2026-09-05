@@ -85,6 +85,11 @@
       ]
     },
 
+    "effort": {
+      "enum": ["quick-win", "template-change", "platform-migration"],
+      "description": "How much work the fix needs. Orthogonal to priority: a critical defect can have a quick-win fix and a low-priority defect can be a platform migration."
+    },
+
     "suggested_action": {
       "type": "object",
       "additionalProperties": false,
@@ -99,7 +104,8 @@
         "details": {
           "type": "string",
           "description": "Optional: how to make the change - the specific markup, header, or structural fix."
-        }
+        },
+        "effort": { "$ref": "#/$defs/effort" }
       }
     },
 

@@ -72,6 +72,10 @@ class ParsedPage:
     canonical: str = ""
     lang: str = ""
 
+    # HTTP response headers worth reasoning over. Set by the crawler from the
+    # FetchResult, not by parse() itself - parse() sees only the body.
+    last_modified: str = ""
+
     # Body content
     visible_text: str = ""
     headings: tuple[tuple[int, str], ...] = ()

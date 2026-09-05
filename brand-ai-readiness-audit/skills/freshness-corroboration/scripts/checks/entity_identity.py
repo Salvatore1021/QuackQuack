@@ -81,6 +81,23 @@ def check_entity_identity(
                     "authoritative external profiles."
                 ),
                 priority="high",
+                details=(
+                    "Minimal Organization block:\n"
+                    "  <script type=\"application/ld+json\">\n"
+                    "  { \"@context\": \"https://schema.org\",\n"
+                    "    \"@type\": \"Organization\",\n"
+                    "    \"@id\": \"https://<host>/#org\",\n"
+                    "    \"name\": \"<Brand>\",\n"
+                    "    \"url\": \"https://<host>/\",\n"
+                    "    \"logo\": \"https://<host>/logo.png\",\n"
+                    "    \"sameAs\": [\n"
+                    "      \"https://en.wikipedia.org/wiki/<Brand>\",  // if any\n"
+                    "      \"https://www.linkedin.com/company/<slug>\",\n"
+                    "      \"https://twitter.com/<handle>\"\n"
+                    "    ] }\n"
+                    "  </script>"
+                ),
+                effort="quick-win",
             ),
             category="discoverability",
             source_skill="freshness-corroboration",
@@ -108,6 +125,15 @@ def check_entity_identity(
                     "authoritative external profile the brand controls."
                 ),
                 priority="medium",
+                details=(
+                    "sameAs is an array of URLs, each pointing at an "
+                    "independent authoritative representation of the same "
+                    "entity - Wikipedia, Wikidata, LinkedIn company page, "
+                    "Crunchbase, official social profiles, Google Business Profile. "
+                    "Each entry lets an assistant cross-check identity against a "
+                    "source it already trusts."
+                ),
+                effort="quick-win",
             ),
             category="discoverability",
             source_skill="freshness-corroboration",

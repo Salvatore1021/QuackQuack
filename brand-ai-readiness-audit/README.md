@@ -57,20 +57,23 @@ the correct diagnosis and records every detector as skipped in
 `coverage.checks_skipped` — never fabricates negative findings from an empty
 crawl.
 
-### `crawl-render-audit` — five detectors, off-site discoverability
+### `crawl-render-audit` — seven detectors, off-site discoverability
 | Check | What it catches | Severity |
 |---|---|---|
 | `crawlability` | robots block on seed / `noindex` / missing or drifted canonical | critical → medium |
 | `render_gap` | raw HTML is an empty shell — dual-signal (ratio + word_count) calibrated against a 22-site corpus | critical → medium |
 | `structured_data` | site-wide absence, invalid JSON-LD, no Organization anywhere | high → medium |
 | `fact_explicitness` | prices/phones declared in JSON-LD but not visible; image-heavy low-text pages | medium |
-| `sitemap_health` | no sitemap, sparse `<lastmod>`, parse errors | high → medium |
+| `orphaned_pages` | template-majority pages reachable only via sitemap, not link graph | medium |
+| `sitemap_health` | no sitemap, sparse `<lastmod>`, parse errors, 404s in sitemap (spot-checked) | high → medium |
+| `js_dependent_content` | **`--render` only**: raw HTML thin but rendered rich (JS-hidden content) | high |
 
-### `freshness-corroboration` — two detectors + one honest skip
+### `freshness-corroboration` — three detectors + one honest skip
 | Check | What it catches | Severity |
 |---|---|---|
 | `modification_signals` | no `<lastmod>` / no JSON-LD `dateModified` anywhere; newest > 365 days | high → medium |
 | `entity_identity` | no Organization JSON-LD anywhere; entity present but no `sameAs` | high → medium |
+| `fact_freshness_delta` | HTTP `Last-Modified`, JSON-LD `dateModified`, sitemap `<lastmod>` on the same URL diverge by > 180 days on a page-majority | medium |
 | `superseded_claims_corroboration` | **Skipped** — needs live queries against ChatGPT / Perplexity / Gemini + Google. Recorded in `coverage.checks_skipped` with the human protocol at `research/tier_b_c_queries.md`. Never faked. |
 
 ### `engagement-audit` — four detectors, on-site engagement
@@ -118,6 +121,7 @@ python brand-ai-readiness-audit/skills/audit-orchestrator/scripts/run.py <url> [
 | `--max-pages N` | `20` | Cap on pages fetched in the shared crawl |
 | `--total-seconds S` | `210` | Whole-audit wall-clock budget (hard cap 300) |
 | `--out PATH` | *(stdout)* | Write the report JSON to a file; parent dirs auto-created |
+| `--render` | *(off)* | After the raw crawl, re-fetch every page with headless Playwright so JS-assembled content becomes visible. Enables the `js_dependent_content` check. Requires `pip install playwright && python -m playwright install chromium`. Fails with a helpful message if Playwright is missing. |
 
 **Examples:**
 ```bash

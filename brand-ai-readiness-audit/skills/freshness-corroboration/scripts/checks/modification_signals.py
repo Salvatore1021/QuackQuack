@@ -115,6 +115,14 @@ def check_modification_signals(
                     "a correct Last-Modified header."
                 ),
                 priority="high",
+                details=(
+                    "JSON-LD example inside an Article/Product node:\n"
+                    "  \"datePublished\": \"2026-01-15T09:00:00+00:00\",\n"
+                    "  \"dateModified\": \"2026-09-01T14:32:00+00:00\"\n"
+                    "For the HTTP header, ensure your CDN forwards the origin's "
+                    "Last-Modified rather than stamping the cache date."
+                ),
+                effort="template-change",
             ),
             category="discoverability",
             source_skill="freshness-corroboration",
@@ -143,6 +151,7 @@ def check_modification_signals(
                     "propagates into the sitemap and JSON-LD."
                 ),
                 priority="medium",
+                effort="quick-win",
             ),
             category="discoverability",
             source_skill="freshness-corroboration",

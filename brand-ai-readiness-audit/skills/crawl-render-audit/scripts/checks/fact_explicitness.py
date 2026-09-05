@@ -126,6 +126,15 @@ def check_fact_explicitness(
                     "visible copy, not only in JSON-LD."
                 ),
                 priority="medium",
+                details=(
+                    "The template usually generates JSON-LD from the same data "
+                    "that renders the visible copy; audit for cases where price "
+                    "renders through a client-side JS component (e.g. Shopify "
+                    "money-format helpers) after hydration but is baked into "
+                    "the JSON-LD server-side. Emit the price in server-rendered "
+                    "HTML too - assistants weight visible text over markup."
+                ),
+                effort="template-change",
             ),
             category="discoverability",
             source_skill="crawl-render-audit",
@@ -156,6 +165,13 @@ def check_fact_explicitness(
                     "descriptive as a fallback."
                 ),
                 priority="medium",
+                details=(
+                    "Menu images, opening-hours graphics, price-list PNGs, "
+                    "screenshot-of-a-price-table - all should be paralleled by "
+                    "readable HTML. If the design requires the image, add the "
+                    "same facts to alt text and to a visually-hidden text block."
+                ),
+                effort="template-change",
             ),
             category="discoverability",
             source_skill="crawl-render-audit",

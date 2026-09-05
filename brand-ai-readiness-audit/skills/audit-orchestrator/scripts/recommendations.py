@@ -85,6 +85,7 @@ def generate(
                     "bestRating) inside each Product JSON-LD block."
                 ),
                 priority="medium",
+                effort="quick-win",
             ),
             category="discoverability",
             source_skill="audit-orchestrator",
@@ -121,6 +122,7 @@ def generate(
                         "and areaServed if applicable) to the Organization block."
                     ),
                     priority="medium",
+                    effort="quick-win",
                 ),
                 category="discoverability",
                 source_skill="audit-orchestrator",
@@ -145,6 +147,7 @@ def generate(
                     "funnel explainer pages, mirroring the visible Q/A copy."
                 ),
                 priority="low",
+                effort="template-change",
             ),
             category="discoverability",
             source_skill="audit-orchestrator",
@@ -172,6 +175,7 @@ def generate(
                     "llmstxt.org for the format."
                 ),
                 priority="low",
+                effort="quick-win",
             ),
             category="discoverability",
             source_skill="audit-orchestrator",
@@ -199,6 +203,7 @@ def generate(
                     "entirely if the site only serves English speakers."
                 ),
                 priority="low",
+                effort="template-change",
             ),
             category="discoverability",
             source_skill="audit-orchestrator",

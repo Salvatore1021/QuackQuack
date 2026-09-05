@@ -82,6 +82,13 @@ def check_next_steps(
                     "specifically to make progress."
                 ),
                 priority="medium",
+                details=(
+                    "The CTA text matters as much as its presence - vague 'Learn "
+                    "more' underperforms a specific 'Book a demo', 'See pricing', "
+                    "'Add to cart', 'Order online'. Match the phrasing to the "
+                    "action the visitor arriving from an assistant would want next."
+                ),
+                effort="template-change",
             ),
             category="engagement",
             source_skill="engagement-audit",

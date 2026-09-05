@@ -33,10 +33,11 @@ from common.schema import Coverage, Finding, Report
 from common.sitemap import SitemapResult, fetch_sitemaps
 
 from checks.entity_identity import check_entity_identity
+from checks.fact_freshness_delta import check_fact_freshness_delta
 from checks.modification_signals import check_modification_signals
 
 
-CHECKS_RUN = ["modification_signals", "entity_identity"]
+CHECKS_RUN = ["modification_signals", "entity_identity", "fact_freshness_delta"]
 CHECKS_SKIPPED = [(
     "superseded_claims_corroboration",
     "requires querying external assistants and cross-checking against Google - "
@@ -55,6 +56,7 @@ def run_checks(
     for check in (
         lambda c: check_modification_signals(crawl_result, sitemap, c),
         lambda c: check_entity_identity(crawl_result, c),
+        lambda c: check_fact_freshness_delta(crawl_result, sitemap, c),
     ):
         new_findings, counter = check(counter)
         findings.extend(new_findings)

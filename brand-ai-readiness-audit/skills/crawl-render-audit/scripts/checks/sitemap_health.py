@@ -17,6 +17,8 @@ Three failure modes:
 """
 from __future__ import annotations
 
+from common.fetch import Fetcher
+from common.link_crawler import CrawlResult, normalize_url
 from common.schema import Finding, Report, SuggestedAction
 from common.sitemap import SitemapResult
 
@@ -27,9 +29,22 @@ __all__ = ["check_sitemap_health"]
 #: does not trigger the finding; only genuinely absent lastmods do.
 _MIN_LASTMOD_COVERAGE = 0.5
 
+#: How many sitemap URLs to spot-check for 404s beyond what the crawl already
+#: fetched. Kept small so the health check does not double the audit's budget;
+#: 5 chosen because a broken template usually 404s more than one URL, so even
+#: a small sample catches it.
+_SITEMAP_SPOT_CHECK_SAMPLE = 5
+
+#: Below this failure share the finding does not fire - a single legacy 404
+#: in a sitemap is common and worth ignoring, but a majority is either a
+#: broken export or a stale sitemap.
+_SITEMAP_404_MAJORITY = 0.4
+
 
 def check_sitemap_health(
     sitemap: SitemapResult,
+    crawl_result: CrawlResult,
+    fetcher: Fetcher,
     counter_start: int = 1,
 ) -> tuple[list[Finding], int]:
     findings: list[Finding] = []
@@ -54,6 +69,15 @@ def check_sitemap_health(
                     "sitemaps) and declare its URL in robots.txt via 'Sitemap:'."
                 ),
                 priority="high",
+                details=(
+                    "Emit a <urlset> with a <url><loc><lastmod> for every "
+                    "public page, then add to robots.txt:\n"
+                    "    Sitemap: https://<host>/sitemap.xml\n"
+                    "Most site generators have plugins that do this "
+                    "automatically (Next.js next-sitemap, Hugo, Jekyll, "
+                    "WordPress Yoast/RankMath, Shopify built-in)."
+                ),
+                effort="quick-win",
             ),
             category="discoverability",
             source_skill="crawl-render-audit",
@@ -81,6 +105,13 @@ def check_sitemap_health(
                     "page's true modification time."
                 ),
                 priority="medium",
+                details=(
+                    "Format is W3C ISO-8601, e.g. 2026-09-01T14:32:00+00:00. "
+                    "Source the value from the CMS's last-edit timestamp or "
+                    "the file's git commit date - not the sitemap build time, "
+                    "which would set every entry to 'now' and undermine the signal."
+                ),
+                effort="template-change",
             ),
             category="discoverability",
             source_skill="crawl-render-audit",
@@ -107,11 +138,66 @@ def check_sitemap_health(
                     "content type."
                 ),
                 priority="medium",
+                effort="quick-win",
             ),
             category="discoverability",
             source_skill="crawl-render-audit",
             affected_urls=tuple(sitemap.sources_fetched[:3]),
         ))
         counter += 1
+
+    # -- 404s in sitemap (spot-check) -----------------------------------------
+    # Sample a few sitemap URLs the crawl did not already fetch and confirm
+    # they resolve. This catches sitemaps that keep listing dead URLs long
+    # after the pages were removed - a hygiene finding that also mildly
+    # penalises crawl budgets on the consumer side.
+    already_fetched = set(crawl_result.pages)
+    unfetched = [u for u in sitemap.urls if normalize_url(u) not in already_fetched]
+    if unfetched:
+        sample_urls = unfetched[:_SITEMAP_SPOT_CHECK_SAMPLE]
+        dead: list[tuple[str, str]] = []
+        for url in sample_urls:
+            if fetcher.budget.exhausted:
+                break
+            result = fetcher.get(url)
+            if result is None:
+                continue    # robots-blocked or over budget; not a 404
+            if result.status == 404 or result.status in (410, 451):
+                dead.append((url, f"HTTP {result.status}"))
+            elif not result.ok and 400 <= result.status < 500:
+                dead.append((url, f"HTTP {result.status}"))
+
+        checked = len(sample_urls)
+        if checked and len(dead) / checked >= _SITEMAP_404_MAJORITY:
+            sample_lines = "; ".join(f"{u} {s}" for u, s in dead[:3])
+            findings.append(Finding(
+                id=Report.finding_id(counter),
+                title="Sitemap advertises URLs that no longer resolve",
+                severity="medium",
+                evidence=(
+                    f"{len(dead)}/{checked} sampled sitemap URLs returned a "
+                    f"4xx (samples: {sample_lines}). Crawlers and assistants "
+                    f"waste budget on the dead entries and treat the sitemap "
+                    f"as unreliable."
+                ),
+                suggested_action=SuggestedAction(
+                    summary=(
+                        "Regenerate the sitemap from the live URL set after "
+                        "every deploy so removed pages drop out immediately."
+                    ),
+                    priority="medium",
+                    details=(
+                        "Ideally the sitemap generator queries the same "
+                        "content source as the live routing table; failing "
+                        "that, add a post-deploy job that fetches every URL "
+                        "in the sitemap and prunes any that 4xx."
+                    ),
+                    effort="template-change",
+                ),
+                category="discoverability",
+                source_skill="crawl-render-audit",
+                affected_urls=tuple(u for u, _ in dead[:10]),
+            ))
+            counter += 1
 
     return findings, counter

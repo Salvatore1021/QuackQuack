@@ -96,9 +96,37 @@ def _load_skill_run(skill_id: str):
 
 from common.budget import Budget, DEFAULT_TOTAL_SECONDS
 from common.fetch import Fetcher
+from common.js_renderer import PlaywrightMissing, render_pages
 from common.link_crawler import Crawler
 from common.schema import Coverage, Finding, Report, SkippedCheck, SuggestedAction
 from common.sitemap import fetch_sitemaps
+
+
+def _render_and_overwrite(crawl_result, budget: Budget, user_agent: str) -> None:
+    """Run the JS render pass and overwrite pages[url] in-place with the
+    rendered ParsedPage. Records raw measurements in crawl_result.raw_measurements
+    first so the js_dependent_content detector can diff the two."""
+    raw_snapshot: dict[str, dict[str, float]] = {}
+    for url, page in crawl_result.pages.items():
+        raw_snapshot[url] = {
+            "word_count": page.word_count,
+            "text_chars": page.text_chars,
+            "text_to_code_ratio": page.text_to_code_ratio,
+        }
+
+    urls = list(crawl_result.pages)
+    rendered = render_pages(
+        urls,
+        user_agent=user_agent,
+        deadline_epoch=budget.deadline_epoch,
+    )
+
+    for url, rendered_page in rendered.items():
+        rendered_page.last_modified = crawl_result.pages[url].last_modified
+        crawl_result.pages[url] = rendered_page
+
+    crawl_result.rendered = True
+    crawl_result.raw_measurements = raw_snapshot
 
 # Local module. Kept beside run.py rather than in common/ because it consumes
 # the merged Finding list, which is an orchestrator-level concept - detector
@@ -167,6 +195,7 @@ def audit(
     *,
     max_pages: int = 20,
     total_seconds: float = DEFAULT_TOTAL_SECONDS,
+    render: bool = False,
 ) -> Report:
     """Run every detector skill against one crawl of the seed URL."""
     budget = Budget(max_pages=max_pages, total_seconds=total_seconds, per_origin_delay=0.4)
@@ -182,6 +211,13 @@ def audit(
     # instead and record every detector as skipped.
     if not crawl_result.pages:
         return _unreachable_report(url, crawl_result, fetcher, budget)
+
+    # Optional post-crawl JS render pass. Snapshots the raw measurements so
+    # the js_dependent_content detector can compare against them, then
+    # overwrites pages[url] in-place with the JS-executed re-parse. Every
+    # existing detector then sees the rendered content.
+    if render:
+        _render_and_overwrite(crawl_result, budget, fetcher.user_agent)
 
     all_findings: list[Finding] = []
     checks_run: list[str] = []
@@ -207,6 +243,13 @@ def audit(
     )
     if crawl_result.stopped_early:
         coverage.skip("full_crawl", crawl_result.stopped_early)
+    if not crawl_result.rendered:
+        coverage.skip(
+            "js_dependent_content",
+            "no --render pass was performed; only reasoning about non-JS-executing "
+            "crawlers. Re-run with --render (needs Playwright) to detect content "
+            "hidden behind client-side JavaScript.",
+        )
 
     return Report(
         site=url,
@@ -263,6 +306,7 @@ def _unreachable_report(url: str, crawl_result, fetcher: Fetcher, budget: Budget
                 "robots.txt does not disallow the site's public pages."
             ),
             priority="critical",
+            effort="quick-win",
         ),
         category="discoverability",
         source_skill="audit-orchestrator",
@@ -309,6 +353,12 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=None, metavar="PATH",
                         help="Write the report JSON to this file. Parent directories "
                              "are created. Report is still valid against report-schema.json.")
+    parser.add_argument("--render", action="store_true",
+                        help="After the raw crawl, re-fetch every page with a "
+                             "headless browser (Playwright) so JS-assembled "
+                             "content becomes visible to the detectors. Enables "
+                             "the js_dependent_content check. Requires: "
+                             "pip install playwright && python -m playwright install chromium.")
     args = parser.parse_args()
 
     try:
@@ -317,7 +367,16 @@ def main() -> int:
         print(f"audit-orchestrator: {exc}", file=sys.stderr)
         return 2
 
-    report = audit(url, max_pages=args.max_pages, total_seconds=args.total_seconds)
+    try:
+        report = audit(
+            url,
+            max_pages=args.max_pages,
+            total_seconds=args.total_seconds,
+            render=args.render,
+        )
+    except PlaywrightMissing as exc:
+        print(f"audit-orchestrator: --render requested but {exc}", file=sys.stderr)
+        return 2
     payload = report.to_json()
 
     if args.out is not None:

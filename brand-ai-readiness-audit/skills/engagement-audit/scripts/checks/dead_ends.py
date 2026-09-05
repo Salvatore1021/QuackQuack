@@ -62,6 +62,7 @@ def check_dead_ends(
                     "navigation, or in-body links to relevant sections."
                 ),
                 priority="medium",
+                effort="template-change",
             ),
             category="engagement",
             source_skill="engagement-audit",

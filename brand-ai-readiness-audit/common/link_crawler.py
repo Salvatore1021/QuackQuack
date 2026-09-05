@@ -203,6 +203,13 @@ class CrawlResult:
     disallowed: int = 0
     stopped_early: Optional[str] = None
 
+    #: Set True by the orchestrator only when --render was passed. When True,
+    #: ``pages[url]`` is the JavaScript-executed re-parse and
+    #: ``raw_measurements[url]`` holds the pre-render numbers so the
+    #: js_dependent_content detector can compare the two.
+    rendered: bool = False
+    raw_measurements: dict[str, dict[str, float]] = field(default_factory=dict)
+
     # -- views --------------------------------------------------------------
 
     @property
@@ -383,5 +390,6 @@ class Crawler:
             result.errors.append(f"{url}: {response.error or f'HTTP {response.status}'}")
             return None
         page = parse(response.body, response.final_url, status=response.status)
+        page.last_modified = response.header("Last-Modified") or ""
         result.pages[url] = page
         return page

@@ -72,6 +72,13 @@ def check_crawlability(
             suggested_action=SuggestedAction(
                 summary="Remove the Disallow rule that blocks the site's public pages.",
                 priority="critical",
+                details=(
+                    "Edit robots.txt. Replace any 'Disallow: /' under a broad "
+                    "User-agent (e.g. '*') with per-path rules for what really "
+                    "should stay private ('Disallow: /admin/', '/checkout/'). "
+                    "Add 'Sitemap: https://<host>/sitemap.xml' while you are there."
+                ),
+                effort="quick-win",
             ),
             category="discoverability",
             source_skill="crawl-render-audit",
@@ -100,6 +107,12 @@ def check_crawlability(
                     "in search results. Often a leftover from staging or a template default."
                 ),
                 priority="high",
+                details=(
+                    "Look for '<meta name=\"robots\" content=\"noindex\">' in the "
+                    "affected templates and remove it, or change to 'index,follow' "
+                    "if the template defaults its meta robots to something restrictive."
+                ),
+                effort="quick-win",
             ),
             category="discoverability",
             source_skill="crawl-render-audit",
@@ -130,6 +143,13 @@ def check_crawlability(
                         "page in this template, pointing at the clean URL."
                     ),
                     priority="medium",
+                    details=(
+                        "Add to the <head> of the template:\n"
+                        "  <link rel=\"canonical\" href=\"https://<host><path-without-tracking-params>\" />\n"
+                        "Server-render it so the URL uses the request's canonical path, "
+                        "not the raw request URL."
+                    ),
+                    effort="template-change",
                 ),
                 category="discoverability",
                 source_skill="crawl-render-audit",
@@ -158,6 +178,7 @@ def check_crawlability(
                     "consolidation makes a page invisible to indexers even though it exists."
                 ),
                 priority="medium",
+                effort="template-change",
             ),
             category="discoverability",
             source_skill="crawl-render-audit",

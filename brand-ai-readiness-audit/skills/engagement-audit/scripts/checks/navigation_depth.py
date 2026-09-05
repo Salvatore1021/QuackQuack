@@ -61,6 +61,7 @@ def check_navigation_depth(
                     "featured item, a search entry point."
                 ),
                 priority="medium",
+                effort="template-change",
             ),
             category="engagement",
             source_skill="engagement-audit",

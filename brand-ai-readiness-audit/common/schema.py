@@ -36,6 +36,7 @@ __all__ = [
     "SchemaError",
     "SEVERITIES",
     "PRIORITIES",
+    "EFFORTS",
     "CATEGORIES",
     "SOURCE_SKILLS",
     "SEVERITY_TO_PRIORITY",
@@ -59,6 +60,12 @@ SEVERITIES: tuple[str, ...] = ("critical", "high", "medium", "low", "info")
 #: Action priorities. Deliberately has no "info" tier - an action worth writing
 #: down is worth doing.
 PRIORITIES: tuple[str, ...] = ("critical", "high", "medium", "low")
+
+#: How much work a suggested action needs. Orthogonal to priority: a critical
+#: defect can have a quick-win fix (delete a line from robots.txt), and a low-
+#: priority defect can be a platform-migration (renaming URLs across a site).
+#: Optional on any action; when set, lets a reader triage across a long report.
+EFFORTS: tuple[str, ...] = ("quick-win", "template-change", "platform-migration")
 
 CATEGORIES: tuple[str, ...] = ("discoverability", "engagement")
 
@@ -142,33 +149,43 @@ class SuggestedAction:
 
     ``summary`` is the imperative one-liner a non-expert acts on; ``details``
     carries the specific markup, header or structural change when it helps.
+    ``effort`` is orthogonal to ``priority``: it tells the reader whether the
+    fix is minutes (``quick-win``), days per affected page type
+    (``template-change``), or a wholesale infrastructure change
+    (``platform-migration``).
     """
 
     summary: str
     priority: str
     details: Optional[str] = None
+    effort: Optional[str] = None
 
     def validate(self, path: str = "suggested_action") -> None:
         _require_text(self.summary, f"{path}.summary")
         _require_choice(self.priority, PRIORITIES, f"{path}.priority")
         if self.details is not None:
             _require_text(self.details, f"{path}.details")
+        if self.effort is not None:
+            _require_choice(self.effort, EFFORTS, f"{path}.effort")
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"summary": self.summary, "priority": self.priority}
         if self.details is not None:
             out["details"] = self.details
+        if self.effort is not None:
+            out["effort"] = self.effort
         return out
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any], path: str = "suggested_action") -> "SuggestedAction":
         if not isinstance(raw, dict):
             raise SchemaError(f"{path}: expected an object, got {type(raw).__name__}")
-        _reject_unknown(raw, ("summary", "priority", "details"), path)
+        _reject_unknown(raw, ("summary", "priority", "details", "effort"), path)
         action = cls(
             summary=raw.get("summary"),  # type: ignore[arg-type]
             priority=raw.get("priority"),  # type: ignore[arg-type]
             details=raw.get("details"),
+            effort=raw.get("effort"),
         )
         action.validate(path)
         return action

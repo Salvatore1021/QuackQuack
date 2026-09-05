@@ -2,7 +2,18 @@
 #
 # Deliberately minimal: the audit needs to fetch pages and parse HTML, nothing
 # more. No ML libraries, no headless browser (both would blow the 50 MB cap and
-# the < 5 min runtime budget). JS-render gaps are detected heuristically instead.
+# the < 5 min runtime budget). JS-render gaps are detected heuristically by
+# default via a dual-signal (ratio + word_count) check calibrated against real
+# sites - see research/measurements.csv.
+#
+# Optional: pass --render to the audit-orchestrator to run every fetched page
+# through Playwright's headless Chromium, so JS-assembled content becomes
+# visible to the detectors and the js_dependent_content check can fire. To
+# enable, install separately:
+#     pip install playwright
+#     python -m playwright install chromium
+# Not required for the default audit; --render fails with a helpful message if
+# Playwright is missing.
 #
 # Lower bounds rather than exact pins: the grading sandbox may already have these
 # installed, and an exact pin would force a needless reinstall or fail against a

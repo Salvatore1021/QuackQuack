@@ -132,6 +132,14 @@ def check_render_gap(
                     "HTTP response carries the full text content, not an empty shell."
                 ),
                 priority="critical",
+                details=(
+                    "Move to a framework that ships HTML with content in the initial "
+                    "response - Next.js in getServerSideProps/getStaticProps mode, "
+                    "Nuxt with SSR, SvelteKit, Astro, or a plain server-rendered "
+                    "template stack. Client-only React/Vue apps that hydrate an "
+                    "empty <div id=\"app\"> are the failure pattern this catches."
+                ),
+                effort="platform-migration",
             ),
             category="discoverability",
             source_skill="crawl-render-audit",
@@ -176,6 +184,14 @@ def check_render_gap(
                     "meaningful paint."
                 ),
                 priority=severity,
+                details=(
+                    "Concretely: for this template, ensure the server response "
+                    "contains the h1, the body copy, any structured data, and any "
+                    "price/availability text - not just an empty <div> the client "
+                    "framework fills in on mount. Frameworks that make this easy: "
+                    "Next.js SSR/ISR, Nuxt, Astro, Remix, plain Django/Rails/Laravel."
+                ),
+                effort=("platform-migration" if verdict == "critical" else "template-change"),
             ),
             category="discoverability",
             source_skill="crawl-render-audit",

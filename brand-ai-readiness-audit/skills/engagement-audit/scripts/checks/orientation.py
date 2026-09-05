@@ -59,6 +59,7 @@ def check_orientation(
                     "about in the reader's language."
                 ),
                 priority="medium",
+                effort="template-change",
             ),
             category="engagement",
             source_skill="engagement-audit",
@@ -91,6 +92,12 @@ def check_orientation(
                     "content. Include the section or product name, not just the brand."
                 ),
                 priority="medium",
+                details=(
+                    "Template pattern: <title>{page-specific name} | {brand}</title>. "
+                    "The page-specific part should be the H1 or a close paraphrase, "
+                    "not a generic template default like 'Home' or 'Page'."
+                ),
+                effort="template-change",
             ),
             category="engagement",
             source_skill="engagement-audit",
@@ -123,6 +130,20 @@ def check_orientation(
                     "component) on category, product, and article pages."
                 ),
                 priority="low",
+                details=(
+                    "Example on a product page:\n"
+                    "  { \"@context\": \"https://schema.org\",\n"
+                    "    \"@type\": \"BreadcrumbList\",\n"
+                    "    \"itemListElement\": [\n"
+                    "      {\"@type\": \"ListItem\", \"position\": 1, "
+                    "\"name\": \"Home\", \"item\": \"https://<host>/\"},\n"
+                    "      {\"@type\": \"ListItem\", \"position\": 2, "
+                    "\"name\": \"Shoes\", \"item\": \"https://<host>/c/shoes/\"},\n"
+                    "      {\"@type\": \"ListItem\", \"position\": 3, "
+                    "\"name\": \"<Product name>\"}\n"
+                    "    ]}"
+                ),
+                effort="template-change",
             ),
             category="engagement",
             source_skill="engagement-audit",

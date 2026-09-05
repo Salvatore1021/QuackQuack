@@ -41,6 +41,8 @@ from common.sitemap import SitemapResult, fetch_sitemaps
 
 from checks.crawlability import check_crawlability
 from checks.fact_explicitness import check_fact_explicitness
+from checks.js_dependent_content import check_js_dependent_content
+from checks.orphaned_pages import check_orphaned_pages
 from checks.render_gap import check_render_gap
 from checks.sitemap_health import check_sitemap_health
 from checks.structured_data import check_structured_data
@@ -51,7 +53,9 @@ CHECKS_RUN = [
     "render_gap",
     "structured_data",
     "fact_explicitness",
+    "orphaned_pages",
     "sitemap_health",
+    "js_dependent_content",
 ]
 
 
@@ -75,7 +79,9 @@ def run_checks(
         lambda c: check_render_gap(crawl_result, c),
         lambda c: check_structured_data(crawl_result, c),
         lambda c: check_fact_explicitness(crawl_result, c),
-        lambda c: check_sitemap_health(sitemap, c),
+        lambda c: check_orphaned_pages(crawl_result, c),
+        lambda c: check_sitemap_health(sitemap, crawl_result, fetcher, c),
+        lambda c: check_js_dependent_content(crawl_result, c),
     ):
         new_findings, counter = check(counter)
         findings.extend(new_findings)
