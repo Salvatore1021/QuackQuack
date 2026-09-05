@@ -1,0 +1,86 @@
+{
+  "site": "https://this-domain-definitely-does-not-exist-12345.invalid",
+  "audited_at": "2026-09-05T11:03:11Z",
+  "summary": {
+    "total_findings": 1,
+    "critical": 1,
+    "high": 0,
+    "medium": 0,
+    "low": 0,
+    "info": 0,
+    "total_recommendations": 0
+  },
+  "findings": [
+    {
+      "id": "F-001",
+      "title": "Audit could not run: seed URL is disallowed by robots.txt",
+      "severity": "critical",
+      "evidence": "The crawl fetched 0 pages from https://this-domain-definitely-does-not-exist-12345.invalid. Cause: robots.txt at https://this-domain-definitely-does-not-exist-12345.invalid/robots.txt disallows the seed URL for User-agent 'brand-ai-readiness-audit/0.1 (read-only AI-readiness audit; respects robots.txt)'. No downstream detector could run, so this report contains only this failure.",
+      "suggested_action": {
+        "summary": "Verify the URL is correct and publicly reachable, then check robots.txt does not disallow the site's public pages.",
+        "priority": "critical"
+      },
+      "category": "discoverability",
+      "source_skill": "audit-orchestrator",
+      "affected_urls": [
+        "https://this-domain-definitely-does-not-exist-12345.invalid"
+      ]
+    }
+  ],
+  "coverage": {
+    "checks_run": [],
+    "checks_skipped": [
+      {
+        "check": "crawlability",
+        "reason": "crawl fetched 0 pages - see the critical finding"
+      },
+      {
+        "check": "dead_ends",
+        "reason": "crawl fetched 0 pages - see the critical finding"
+      },
+      {
+        "check": "entity_identity",
+        "reason": "crawl fetched 0 pages - see the critical finding"
+      },
+      {
+        "check": "fact_explicitness",
+        "reason": "crawl fetched 0 pages - see the critical finding"
+      },
+      {
+        "check": "modification_signals",
+        "reason": "crawl fetched 0 pages - see the critical finding"
+      },
+      {
+        "check": "navigation_depth",
+        "reason": "crawl fetched 0 pages - see the critical finding"
+      },
+      {
+        "check": "next_steps",
+        "reason": "crawl fetched 0 pages - see the critical finding"
+      },
+      {
+        "check": "orientation",
+        "reason": "crawl fetched 0 pages - see the critical finding"
+      },
+      {
+        "check": "render_gap",
+        "reason": "crawl fetched 0 pages - see the critical finding"
+      },
+      {
+        "check": "sitemap_health",
+        "reason": "crawl fetched 0 pages - see the critical finding"
+      },
+      {
+        "check": "structured_data",
+        "reason": "crawl fetched 0 pages - see the critical finding"
+      },
+      {
+        "check": "superseded_claims_corroboration",
+        "reason": "requires querying external assistants and cross-checking against Google - see research/tier_b_c_queries.md for the manual protocol"
+      }
+    ],
+    "pages_fetched": 0,
+    "robots_disallowed_paths": 6,
+    "elapsed_seconds": 0.0
+  }
+}

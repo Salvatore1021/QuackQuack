@@ -1,0 +1,90 @@
+---
+name: crawl-render-audit
+description: Detects why a crawler cannot reach, read, or extract facts from a
+  site — robots and canonical rules, JS-render gaps, missing or invalid
+  structured data, and facts that are never stated in plain extractable text.
+  Called by the audit-orchestrator entrypoint against a shared CrawlResult; can
+  also run standalone against a URL. All findings carry evidence and severity;
+  none modify the site.
+license: MIT
+allowed-tools:
+  - bash    # invokes python scripts/run.py <url> for standalone use
+---
+
+# crawl-render-audit
+
+Covers the first two funnel stages assistants care about: **reach** (can the
+crawler get to the page?) and **read** (can it extract the facts once there?).
+Off-site discoverability failures usually surface here.
+
+## When to use
+
+- The audit-orchestrator dispatches this skill against every audit's shared
+  crawl.
+- A caller wants a standalone crawlability / structured-data audit and does
+  not need engagement or freshness signals.
+
+## Inputs
+
+- **`crawl_result`** (`common.link_crawler.CrawlResult`) — the shared crawl.
+- **`sitemap`** (`common.sitemap.SitemapResult`) — sitemaps fetched during the
+  same run.
+- **`fetcher`** (`common.fetch.Fetcher`) — used for robots-policy lookups on
+  origins already visited during the crawl.
+- **`counter_start`** (int, default 1) — first F-id to assign, so the
+  orchestrator can chain ids across skills.
+- Standalone form: `python scripts/run.py <url>` runs a self-contained audit.
+
+## Procedure
+
+Five checks run in a fixed order over the shared crawl. Each returns a list of
+`Finding` objects and the next counter value.
+
+1. **`crawlability`** (`scripts/checks/crawlability.py`)
+   - **critical** — seed URL disallowed by `robots.txt`.
+   - **high** — pages carry `meta robots="noindex"`.
+   - **medium** — a template majority ships no `<link rel=canonical>`.
+   - **medium** — canonical points to a structurally different URL (path or host
+     drift, ignoring trivial trailing-slash normalisation).
+
+2. **`render_gap`** (`scripts/checks/render_gap.py`) — dual-signal calibrated
+   in the field research corpus (`research/measurements.csv`):
+   - **critical**  — every template has `ratio<0.005 AND word_count<500` in a
+     page-majority (site-wide shell).
+   - **high**       — one template meets that bar.
+   - **medium**    — one template meets `ratio<0.02 AND word_count<500`
+     (borderline hydration).
+   - Rationale: the SSR-with-heavy-JS band (Shopify, Next.js, Nuxt, Angular)
+     overlaps the true-shell band on `text_to_code_ratio` alone, so both signals
+     must fire.
+
+3. **`structured_data`** (`scripts/checks/structured_data.py`)
+   - **high** — no JSON-LD / microdata / OpenGraph anywhere.
+   - **high** — one or more pages ship JSON-LD that fails to parse (worse than
+     absent — consumers discard the whole block).
+   - **medium** — no `Organization` / `LocalBusiness` / `Corporation` /
+     `Store` / `OnlineStore` / `Restaurant` type declared anywhere.
+
+4. **`fact_explicitness`** (`scripts/checks/fact_explicitness.py`)
+   - **medium** — "phantom facts": `Offer.price`, `Product.offers.price`, or
+     `Organization.telephone` declared in JSON-LD but never appearing in the
+     page's visible text.
+   - **medium** — image-heavy pages (`image_count >= 5` and `word_count < 200`)
+     where facts likely live in pixels a crawler cannot OCR.
+
+5. **`sitemap_health`** (`scripts/checks/sitemap_health.py`)
+   - **high** — no sitemap discovered at any conventional location or in
+     robots.txt.
+   - **medium** — sitemap present but `<lastmod>` coverage < 50%.
+   - **medium** — sitemap fetched but parse errors surfaced.
+
+## Output
+
+A list of `Finding` objects (see `../audit-orchestrator/references/report-schema.json`
+for the shape). Standalone `run.py` emits a full `Report` with a `coverage`
+block listing every check that ran.
+
+## Guardrails
+
+Same as the marketplace: `GET`-only, per-hop robots enforcement, size-capped
+responses, shared budget. This skill introduces no new network capability.

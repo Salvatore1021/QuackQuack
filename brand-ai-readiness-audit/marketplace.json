@@ -1,6 +1,6 @@
 {
   "name": "brand-ai-readiness-audit",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Audits a website for off-site AI-discoverability and on-site engagement problems, and emits a single evidence-backed report of findings plus prioritized suggested actions. Recommend-only: never modifies the audited site.",
   "license": "MIT",
   "skills": [
