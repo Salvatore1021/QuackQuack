@@ -98,6 +98,7 @@ from common.budget import Budget, DEFAULT_TOTAL_SECONDS
 from common.fetch import Fetcher
 from common.js_renderer import PlaywrightMissing, render_pages
 from common.link_crawler import Crawler
+from common.render_gap import render_gapped_templates
 from common.schema import Coverage, Finding, Report, SkippedCheck, SuggestedAction
 from common.sitemap import fetch_sitemaps
 
@@ -223,9 +224,24 @@ def audit(
     checks_run: list[str] = []
     checks_skipped: list[SkippedCheck] = []
 
+    crawl_render_findings: list[Finding] = []
     for skill_id in _SKILLS:
         module = _load_skill_run(skill_id)
-        findings, _ = module.run_checks(crawl_result, sitemap, fetcher, counter_start=1)
+        if skill_id == "engagement-audit":
+            # engagement-audit's visible_wayfinding/content_end_orphaning defer
+            # to a template crawl-render-audit already flagged as a JS shell,
+            # rather than raising a duplicate finding for the same root cause -
+            # see common/render_gap.py and both skills'
+            # references/cross-skill-render-gap.md.
+            gapped = render_gapped_templates(crawl_render_findings, crawl_result)
+            findings, _ = module.run_checks(
+                crawl_result, sitemap, fetcher, counter_start=1,
+                render_gapped_templates=gapped,
+            )
+        else:
+            findings, _ = module.run_checks(crawl_result, sitemap, fetcher, counter_start=1)
+        if skill_id == "crawl-render-audit":
+            crawl_render_findings = findings
         all_findings.extend(findings)
         checks_run.extend(module.CHECKS_RUN)
         for check_name, reason in getattr(module, "CHECKS_SKIPPED", ()):
