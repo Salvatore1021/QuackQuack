@@ -196,6 +196,9 @@ that work:
   is byte-identical to what the engine actually sees).
 - `tier_a_queries.md`, `tier_b_c_queries.md` — the assistant-vs-Google query
   pairing protocol for the corroboration research a human still has to run.
+- `tier_a_log.csv`, `tier_b_log.csv`, `tier_c_log.csv` — where that human
+  logs actual results: one row per (query, assistant) for Tier A, one row
+  per (brand, question, assistant) for Tier B and C.
 
 The load-bearing finding: **`text_to_code_ratio` alone is not diagnostic for
 render-gap**. The SSR-with-heavy-JS band (Shopify, Next.js, Nuxt, Angular)

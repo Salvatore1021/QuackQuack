@@ -1,5 +1,13 @@
 # Tier B & C queries — Method 1, families B and C
 
+Filled results go in two separate CSVs, not inline in this file:
+`research/tier_b_log.csv` (fact-extraction rows, one per brand/question/
+assistant) and `research/tier_c_log.csv` (entity-ambiguity rows, one per
+brand/question/assistant). Separate files because the columns that matter
+differ — Tier B logs where a fact lives, Tier C logs whether the entity and
+its facts got confused with something else — even though both grow out of
+the same Tier A brand.
+
 Unlike Tier A, these aren't a fixed list — they're follow-ups on whatever brand
 a Tier A query surfaced. Each section gives the generation formula plus worked
 examples using brands already confirmed from `triage_results.csv` and prior

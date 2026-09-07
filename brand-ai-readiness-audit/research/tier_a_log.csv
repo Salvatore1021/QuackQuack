@@ -1,0 +1,4 @@
+query,category,assistant,cited_urls,google_top10,ignored,notes
+best CRM for a small real estate agency,saas,chatgpt_search,,quickbase.com;theclose.com;luxurypresence.com;zapier.com;housingwire.com;nimble.com;forbes.com;learn.g2.com;techradar.com,,"TODO: paste every domain ChatGPT Search actually cited, then set ignored = google_top10 minus cited_urls"
+best CRM for a small real estate agency,saas,perplexity,,quickbase.com;theclose.com;luxurypresence.com;zapier.com;housingwire.com;nimble.com;forbes.com;learn.g2.com;techradar.com,,TODO: same as above for Perplexity
+best CRM for a small real estate agency,saas,gemini,,quickbase.com;theclose.com;luxurypresence.com;zapier.com;housingwire.com;nimble.com;forbes.com;learn.g2.com;techradar.com,,"TODO: same as above for Gemini. If a row ends up with ignored empty and cited_urls == google_top10, that's a valid finding: full overlap, log it as such rather than leaving the row blank"

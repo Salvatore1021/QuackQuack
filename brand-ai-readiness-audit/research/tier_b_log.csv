@@ -1,0 +1,2 @@
+brand,category,question,assistant,assistant_answer,ground_truth_value,source_url,fact_location,classification,notes
+Follow Up Boss,saas,What is the monthly starting price and is there a free trial?,chatgpt_search,TODO: paste the assistant's answer here,$69/user/month; 14-day free trial,https://www.followupboss.com/pricing,plain_text,healthy,"Verified by fetching the page directly: exact text '$69 month/per user + tax' and '14-day free trial' both appear in visible body copy, not JSON-LD or an image. Compare the assistant's answer against this ground truth."

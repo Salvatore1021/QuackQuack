@@ -7,7 +7,7 @@ which ranked-but-uncited sites became your "ignored" pair.
 
 Once a query surfaces a specific brand, branch into family B (narrow factual
 question about that brand) and family C (name-collision probe) — see
-`site-notes.md`.
+`tier_b_c_queries.md`.
 
 ---
 
@@ -106,6 +106,13 @@ same category, new modifier; same modifier, new category; same everything,
 new city.
 
 ## Log table (copy per query)
+
+Don't fill this table in inline in this file — it's the template. Actual
+filled rows go in `research/tier_a_log.csv` (one row per query per assistant,
+same six columns, `;`-joined URL lists). Keeping the log as a CSV rather than
+a growing markdown table is what makes it possible to later query it (e.g.
+"which domains get ignored most often") the same way `measurements.csv` and
+`triage_results.csv` already do.
 
 | query | assistant | cited URLs | google top-10 | ignored (ranked, not cited) | notes |
 |---|---|---|---|---|---|
