@@ -35,6 +35,7 @@ ratio. See research/measurements.csv for the full table.
 from __future__ import annotations
 
 from common.link_crawler import CrawlResult
+from common.outcomes import FAIL, INSUFFICIENT_EVIDENCE, PASS, CheckOutcome
 from common.schema import Finding, Report, SuggestedAction
 
 __all__ = [
@@ -44,6 +45,8 @@ __all__ = [
     "BORDERLINE_WORDS",
     "check_render_gap",
 ]
+
+_CHECK = "render_gap"
 
 #: Ratio band for a true shell. Chosen just below notion.com's 0.011 so the
 #: shell band does not swallow the SSR band, which starts at 0.008.
@@ -91,9 +94,10 @@ def _verdict(pages: list) -> str:
 def check_render_gap(
     crawl_result: CrawlResult,
     counter_start: int = 1,
-) -> tuple[list[Finding], int]:
-    """Return (findings, next_counter). One finding per affected template, or
-    one site-wide finding if every sampled template shows the render gap.
+) -> tuple[list[Finding], int, list[CheckOutcome]]:
+    """Return (findings, next_counter, outcomes). One finding per affected
+    template, or one site-wide finding if every sampled template shows the
+    render gap.
 
     Per severity-rubric.md: a site-wide render gap is `critical` ("Nothing
     downstream can compensate"); a single affected template is `high` ("a
@@ -103,11 +107,16 @@ def check_render_gap(
     """
     by_template = crawl_result.fetched_by_template()
     if not by_template:
-        return [], counter_start
+        return [], counter_start, [CheckOutcome(
+            check=_CHECK, condition="render_gap", status=INSUFFICIENT_EVIDENCE,
+            detail="no pages fetched; cannot assess render gap.",
+            scope="site", source_skill="crawl-render-audit",
+        )]
 
     verdicts = {template: _verdict(pages) for template, pages in by_template.items()}
     counter = counter_start
     findings: list[Finding] = []
+    outcomes: list[CheckOutcome] = []
 
     if verdicts and all(v == "critical" for v in verdicts.values()):
         all_pages = [p for pages in by_template.values() for p in pages]
@@ -145,12 +154,29 @@ def check_render_gap(
             source_skill="crawl-render-audit",
             affected_urls=tuple(p.url for p in sample),
         ))
-        return findings, counter + 1
+        outcomes.append(CheckOutcome(
+            check=_CHECK, condition="render_gap", status=FAIL,
+            detail=findings[-1].evidence, scope="site",
+            finding_id=findings[-1].id, source_skill="crawl-render-audit",
+        ))
+        return findings, counter + 1, outcomes
 
     for template, verdict in verdicts.items():
-        if verdict == "healthy":
-            continue
         pages = by_template[template]
+        if verdict == "healthy":
+            sample = sorted(pages, key=lambda p: p.text_to_code_ratio)[:3]
+            samples = ", ".join(
+                f"ratio={p.text_to_code_ratio:.4f}/words={p.word_count}" for p in sample
+            )
+            outcomes.append(CheckOutcome(
+                check=_CHECK, condition="render_gap", status=PASS,
+                detail=(
+                    f"template {template!r}: {len(pages)} sampled page(s) stay "
+                    f"above the shell/thin thresholds (lowest samples: {samples})."
+                ),
+                scope=f"template:{template}", source_skill="crawl-render-audit",
+            ))
+            continue
         predicate = _is_critical if verdict == "critical" else _is_thin
         offenders = sorted(
             (p for p in pages if predicate(p)),
@@ -197,6 +223,11 @@ def check_render_gap(
             source_skill="crawl-render-audit",
             affected_urls=tuple(p.url for p in offenders[:10]),
         ))
+        outcomes.append(CheckOutcome(
+            check=_CHECK, condition="render_gap", status=FAIL,
+            detail=findings[-1].evidence, scope=f"template:{template}",
+            finding_id=findings[-1].id, source_skill="crawl-render-audit",
+        ))
         counter += 1
 
-    return findings, counter
+    return findings, counter, outcomes

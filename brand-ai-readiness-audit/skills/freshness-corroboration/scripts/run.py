@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """Entrypoint for freshness-corroboration.
 
-Two checks are wired: modification_signals and entity_identity. The third
-signal in the skill description - superseded claims corroborated across the
-web - requires querying external assistants and cross-checking against
-Google, which the audit process cannot do autonomously. It is recorded as
-skipped in coverage rather than silently omitted.
+Three checks always run: modification_signals, entity_identity, and
+fact_freshness_delta. A fourth, external_corroboration, is dependency-injected
+and off by default: this script has no live search capability of its own and
+ships with no SERP vendor dependency, so it only has real effect when a caller
+passes ``search_fn`` to ``run_checks()``/``audit()`` (see
+``checks/external_corroboration.py`` and ``references/external-corroboration.md``).
+Standalone CLI use (``python scripts/run.py <url>``) never supplies one, so the
+default audit stays fully deterministic; the skip is recorded honestly in
+coverage rather than the check being silently omitted.
 """
 from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Optional
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
@@ -33,15 +38,19 @@ from common.schema import Coverage, Finding, Report
 from common.sitemap import SitemapResult, fetch_sitemaps
 
 from checks.entity_identity import check_entity_identity
+from checks.external_corroboration import SearchFn, check_external_corroboration
 from checks.fact_freshness_delta import check_fact_freshness_delta
 from checks.modification_signals import check_modification_signals
 
 
 CHECKS_RUN = ["modification_signals", "entity_identity", "fact_freshness_delta"]
 CHECKS_SKIPPED = [(
-    "superseded_claims_corroboration",
-    "requires querying external assistants and cross-checking against Google - "
-    "see research/tier_b_c_queries.md for the manual protocol",
+    "external_corroboration",
+    "no search_fn was supplied - this bash-invoked script has no live search "
+    "capability of its own and the marketplace ships with no SERP vendor "
+    "dependency; see references/external-corroboration.md for the interface "
+    "an integrator can wire in, and research/tier_b_c_queries.md for the "
+    "manual protocol",
 )]
 
 
@@ -50,6 +59,7 @@ def run_checks(
     sitemap: SitemapResult,
     fetcher: Fetcher,
     counter_start: int = 1,
+    search_fn: Optional[SearchFn] = None,
 ) -> tuple[list[Finding], int]:
     findings: list[Finding] = []
     counter = counter_start
@@ -57,13 +67,20 @@ def run_checks(
         lambda c: check_modification_signals(crawl_result, sitemap, c),
         lambda c: check_entity_identity(crawl_result, c),
         lambda c: check_fact_freshness_delta(crawl_result, sitemap, c),
+        lambda c: check_external_corroboration(crawl_result, search_fn, c),
     ):
         new_findings, counter = check(counter)
         findings.extend(new_findings)
     return findings, counter
 
 
-def audit(url: str, *, max_pages: int = 15, total_seconds: float = 120.0) -> Report:
+def audit(
+    url: str,
+    *,
+    max_pages: int = 15,
+    total_seconds: float = 120.0,
+    search_fn: Optional[SearchFn] = None,
+) -> Report:
     budget = Budget(max_pages=max_pages, total_seconds=total_seconds, per_origin_delay=0.4)
     fetcher = Fetcher(budget)
     crawler = Crawler(fetcher, budget)
@@ -71,15 +88,21 @@ def audit(url: str, *, max_pages: int = 15, total_seconds: float = 120.0) -> Rep
     sitemap = fetch_sitemaps(fetcher, url, budget=budget)
     crawl_result = crawler.crawl(url, sitemap_urls=sitemap.urls, per_template=5)
 
-    findings, _ = run_checks(crawl_result, sitemap, fetcher)
+    findings, _ = run_checks(crawl_result, sitemap, fetcher, search_fn=search_fn)
+
+    checks_run = list(CHECKS_RUN)
+    checks_skipped = list(CHECKS_SKIPPED)
+    if search_fn is not None:
+        checks_run.append("external_corroboration")
+        checks_skipped = []
 
     coverage = Coverage(
-        checks_run=CHECKS_RUN,
+        checks_run=checks_run,
         pages_fetched=budget.pages_fetched,
         robots_disallowed_paths=budget.robots_disallowed,
         elapsed_seconds=budget.elapsed,
     )
-    for check_name, reason in CHECKS_SKIPPED:
+    for check_name, reason in checks_skipped:
         coverage.skip(check_name, reason)
     if crawl_result.stopped_early:
         coverage.skip("full_crawl", crawl_result.stopped_early)

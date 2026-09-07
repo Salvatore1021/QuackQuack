@@ -37,10 +37,12 @@ brand-ai-readiness-audit/
     │   └── scripts/checks/                # 5 detectors
     ├── freshness-corroboration/
     │   ├── SKILL.md
-    │   └── scripts/checks/                # 2 detectors (+1 documented skip)
+    │   ├── scripts/checks/                # 3 detectors + 1 opt-in (+1 documented skip)
+    │   └── references/external-corroboration.md
     └── engagement-audit/
         ├── SKILL.md
-        └── scripts/checks/                # 4 detectors
+        ├── scripts/checks/                # 10 detectors
+        └── references/cross-skill-render-gap.md
 ```
 
 ## What each skill does
@@ -68,21 +70,34 @@ crawl.
 | `sitemap_health` | no sitemap, sparse `<lastmod>`, parse errors, 404s in sitemap (spot-checked) | high → medium |
 | `js_dependent_content` | **`--render` only**: raw HTML thin but rendered rich (JS-hidden content) | high |
 
-### `freshness-corroboration` — three detectors + one honest skip
+### `freshness-corroboration` — three detectors, one opt-in, one honest skip
 | Check | What it catches | Severity |
 |---|---|---|
 | `modification_signals` | no `<lastmod>` / no JSON-LD `dateModified` anywhere; newest > 365 days | high → medium |
 | `entity_identity` | no Organization JSON-LD anywhere; entity present but no `sameAs` | high → medium |
 | `fact_freshness_delta` | HTTP `Last-Modified`, JSON-LD `dateModified`, sitemap `<lastmod>` on the same URL diverge by > 180 days on a page-majority | medium |
-| `superseded_claims_corroboration` | **Skipped** — needs live queries against ChatGPT / Perplexity / Gemini + Google. Recorded in `coverage.checks_skipped` with the human protocol at `research/tier_b_c_queries.md`. Never faked. |
+| `external_corroboration` | **Opt-in, dependency-injected** — no independent third-party source mentions the brand at all; or declared `sameAs` domains don't overlap with what actually surfaces. Off by default (no `search_fn` supplied → recorded skipped); the marketplace ships no SERP vendor dependency, so the default audit stays deterministic. See `skills/freshness-corroboration/references/external-corroboration.md`. | high → medium |
+| `superseded_claims_corroboration` | **Skipped, out of scope** — needs live queries against ChatGPT / Perplexity / Gemini specifically. Recorded in `coverage.checks_skipped` with the human protocol at `research/tier_b_c_queries.md`. Never faked. |
 
-### `engagement-audit` — four detectors, on-site engagement
+### `engagement-audit` — ten detectors, on-site engagement
 | Check | What it catches | Severity |
 |---|---|---|
 | `orientation` | majority-missing `<h1>`, duplicate `<title>`s, no `BreadcrumbList` | medium → low |
 | `navigation_depth` | template only reachable at click depth ≥ 3 from home | medium |
 | `dead_ends` | template-majority of pages ships < 5 internal links | medium |
 | `next_steps` | template has zero pages with a CTA anchor (buy/shop/book/…) | medium |
+| `interstitial_gate` | non-consent blocking overlay (email capture, app nag, sign-up wall) before content renders | high → medium |
+| `consent-banner-blocking` | cookie/consent/age-verification overlay — friction/scroll-lock only, never told to remove itself | medium → low |
+| `no_site_search` | no search entry point anywhere, once known inventory exceeds ~50 URLs | medium |
+| `search_state_persistence` | search widget exists but never encodes its query in a GET URL | medium |
+| `chat_widget_persistence` | embedded chat widget with no session token persisted across pages | medium |
+| `visible_wayfinding` | no *visible* breadcrumb trail on deep pages (independent of JSON-LD); defers to an open render-gap finding instead of duplicating it | medium / info |
+| `content_end_orphaning` | long-form template with no related/next-content links after the article; same render-gap deferral | medium / info |
+
+`visible_wayfinding` and `content_end_orphaning` consult
+`common/render_gap.py` to avoid duplicating a `crawl-render-audit`
+render-gap finding for the same template — see
+`skills/engagement-audit/references/cross-skill-render-gap.md`.
 
 ## How the entrypoint composes them
 

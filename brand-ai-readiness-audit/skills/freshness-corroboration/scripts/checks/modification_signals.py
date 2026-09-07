@@ -50,9 +50,12 @@ def _parse_iso(text: Any) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
-def _jsonld_modification_dates(crawl_result: CrawlResult) -> list[datetime]:
-    stamps: list[datetime] = []
-    for page in crawl_result.pages.values():
+def _jsonld_modification_dates(crawl_result: CrawlResult) -> list[tuple[datetime, str]]:
+    """Every dateModified/datePublished value found, paired with the URL of
+    the page that declared it, so a stale-signal finding can point at the
+    specific page rather than an unattributed date."""
+    stamps: list[tuple[datetime, str]] = []
+    for url, page in crawl_result.pages.items():
         if page.soup is None:
             continue
         sd = extract_structured_data(page.soup)
@@ -60,7 +63,7 @@ def _jsonld_modification_dates(crawl_result: CrawlResult) -> list[datetime]:
             for stamp in _walk_for_dates(block.data):
                 dt = _parse_iso(stamp)
                 if dt is not None:
-                    stamps.append(dt)
+                    stamps.append((dt, url))
     return stamps
 
 
@@ -88,12 +91,19 @@ def check_modification_signals(
     findings: list[Finding] = []
     counter = counter_start
 
-    jsonld_dates = _jsonld_modification_dates(crawl_result)
-    newest_jsonld = max(jsonld_dates, default=None)
-    newest_sitemap = sitemap.newest()
+    jsonld_stamps = _jsonld_modification_dates(crawl_result)
+    newest_jsonld_pair = max(jsonld_stamps, default=None, key=lambda pair: pair[0])
+    newest_sitemap_entry = max(
+        sitemap.entries_with_lastmod, default=None, key=lambda e: e.lastmod
+    )
 
-    candidates = [d for d in (newest_jsonld, newest_sitemap) if d is not None]
-    newest = max(candidates, default=None)
+    candidates: list[tuple[datetime, str, str]] = []
+    if newest_jsonld_pair is not None:
+        candidates.append((newest_jsonld_pair[0], "JSON-LD", newest_jsonld_pair[1]))
+    if newest_sitemap_entry is not None:
+        candidates.append((newest_sitemap_entry.lastmod, "sitemap", newest_sitemap_entry.loc))
+    newest_triple = max(candidates, default=None, key=lambda triple: triple[0])
+    newest = newest_triple[0] if newest_triple is not None else None
 
     # -- No signal anywhere ----------------------------------------------------
     if newest is None:
@@ -133,16 +143,16 @@ def check_modification_signals(
     # -- Newest signal is stale ------------------------------------------------
     age_days = (datetime.now(timezone.utc) - newest).total_seconds() / 86400.0
     if age_days > _STALE_DAYS:
-        source = "sitemap" if newest == newest_sitemap else "JSON-LD"
+        _, source, source_url = newest_triple
         findings.append(Finding(
             id=Report.finding_id(counter),
             title="Newest modification signal on the site is over a year old",
             severity="medium",
             evidence=(
                 f"The freshest signal found across sitemap and JSON-LD is "
-                f"{newest.isoformat()} ({source}), {age_days:.0f} days ago. "
-                f"Assistants and crawlers treat sites with no recent updates "
-                f"as abandoned even when they are not."
+                f"{newest.isoformat()} ({source}: {source_url}), "
+                f"{age_days:.0f} days ago. Assistants and crawlers treat sites "
+                f"with no recent updates as abandoned even when they are not."
             ),
             suggested_action=SuggestedAction(
                 summary=(
@@ -155,6 +165,7 @@ def check_modification_signals(
             ),
             category="discoverability",
             source_skill="freshness-corroboration",
+            affected_urls=(source_url,),
         ))
         counter += 1
 

@@ -41,18 +41,22 @@ def check_navigation_depth(
             template = crawl_result.templates.get(url, "/")
             deep_by_template.setdefault(template, []).append(url)
 
+    by_template_all = crawl_result.fetched_by_template()
     for template, urls in deep_by_template.items():
         min_depth = min(crawl_result.depth[u] for u in urls)
+        total_in_template = len(by_template_all.get(template, urls))
+        sample = ", ".join(sorted(urls)[:3])
         findings.append(Finding(
             id=Report.finding_id(counter),
             title=f"Template {template} sits {min_depth}+ clicks from the homepage",
             severity="medium",
             evidence=(
-                f"{len(urls)} sampled page(s) on template {template!r} are "
-                f"reached only at click depth {min_depth} or greater from the "
-                f"homepage. Visitors arriving directly to a page in this "
-                f"template have to click that far back before they can navigate "
-                f"anywhere useful."
+                f"{len(urls)}/{total_in_template} sampled pages on template "
+                f"{template!r} sit at click depth {min_depth} or greater from "
+                f"the homepage (crawl_result.depth). Examples: {sample}. "
+                f"Visitors arriving directly to a page in this template have "
+                f"to click that far back before they can navigate anywhere "
+                f"useful."
             ),
             suggested_action=SuggestedAction(
                 summary=(

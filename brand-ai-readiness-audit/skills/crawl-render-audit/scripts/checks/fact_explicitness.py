@@ -143,20 +143,24 @@ def check_fact_explicitness(
         counter += 1
 
     # -- Facts in images -------------------------------------------------------
-    image_heavy = sorted(
-        p.url for p in crawl_result.pages.values()
-        if p.image_count >= 5 and p.word_count < 200
+    image_heavy_pages = sorted(
+        (p for p in crawl_result.pages.values() if p.image_count >= 5 and p.word_count < 200),
+        key=lambda p: p.url,
     )
-    if image_heavy:
+    image_heavy = [p.url for p in image_heavy_pages]
+    if image_heavy_pages:
+        sample = ", ".join(
+            f"{p.url} ({p.image_count} images/{p.word_count}w)" for p in image_heavy_pages[:3]
+        )
         findings.append(Finding(
             id=Report.finding_id(counter),
             title="Image-heavy pages carry little readable text",
             severity="medium",
             evidence=(
                 f"{len(image_heavy)}/{len(crawl_result.pages)} fetched pages "
-                f"have 5+ images and fewer than 200 visible words. Any fact "
-                f"communicated in those images is invisible to a crawler that "
-                f"does not run OCR."
+                f"have 5+ images and fewer than 200 visible words. Examples: "
+                f"{sample}. Any fact communicated in those images is invisible "
+                f"to a crawler that does not run OCR."
             ),
             suggested_action=SuggestedAction(
                 summary=(

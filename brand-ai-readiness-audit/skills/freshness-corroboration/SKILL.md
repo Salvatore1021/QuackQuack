@@ -1,11 +1,15 @@
 ---
 name: freshness-corroboration
-description: Detects why an assistant repeats outdated or untrusted facts about
-  a brand — stale or absent modification signals and entity-identity ambiguity.
-  Called by the audit-orchestrator entrypoint against a shared CrawlResult; can
-  also run standalone. Superseded-claim corroboration against external sources
-  is explicitly deferred to a documented human protocol and recorded as skipped
-  in coverage, rather than faked.
+description: Detects why an assistant repeats outdated, untrusted, or
+  conflated facts about a brand — stale or absent modification signals,
+  entity-identity ambiguity, and (when a search capability is wired in)
+  absence of independent third-party corroboration for the brand's identity.
+  Called by the audit-orchestrator entrypoint against a shared CrawlResult;
+  can also run standalone. External corroboration is dependency-injected and
+  off by default, so the default audit stays deterministic and needs no
+  external service; superseded-claim corroboration against live assistants
+  remains deferred to a documented human protocol and recorded as skipped in
+  coverage, rather than faked.
 license: MIT
 allowed-tools:
   - bash    # invokes python scripts/run.py <url> for standalone use
@@ -35,8 +39,9 @@ Same as `crawl-render-audit`: `crawl_result`, `sitemap`, `fetcher`, optional
 
 ## Procedure
 
-Three checks run, plus one deliberately-skipped check that is recorded in
-coverage.
+Three checks always run. A fourth runs only when the caller supplies a
+search capability; otherwise it is recorded as skipped in coverage. A fifth,
+narrower external check remains out of scope entirely (see below).
 
 1. **`modification_signals`** (`scripts/checks/modification_signals.py`)
    - **high** — no modification signal anywhere: no sitemap `<lastmod>`, no
@@ -61,22 +66,54 @@ coverage.
      by more than 180 days. An assistant citing the stale signal repeats a
      superseded "last updated" claim.
 
-4. **`superseded_claims_corroboration`** — **skipped by design.** Cross-checking
-   whether external sources still repeat a stale fact requires querying live
-   assistants (ChatGPT / Perplexity / Gemini) and Google, none of which the
-   marketplace can call autonomously without violating the recommend-only
-   guardrail. The protocol lives at `research/tier_b_c_queries.md` and this
-   skill records it as skipped in `coverage.checks_skipped` with that reason
-   so no downstream reader mistakes silence for a clean check.
+4. **`external_corroboration`** (`scripts/checks/external_corroboration.py`)
+   — **dependency-injected, off by default.** Extracts the brand name from
+   entity JSON-LD (or the page title as a fallback) and, only if the caller
+   passed a `search_fn` to `run_checks()`/`audit()`, runs one query against
+   whatever search capability that function wraps.
+   - **high** — zero independent-domain results for the brand name. Nothing
+     on the wider web corroborates the brand exists at all.
+   - **medium** — independent results exist, but none of the domains the
+     site declares via `sameAs` appear among them; the declared identity
+     sources may be stale or unauthoritative.
+   - This is the marketplace's one intentionally non-deterministic check:
+     each finding's evidence states the exact query and an `as of` timestamp
+     rather than claiming the same byte-for-byte reproducibility the rest of
+     the report guarantees. See `references/external-corroboration.md` for
+     the `SearchFn` contract, why it is injected rather than a bundled SERP
+     call, and how an integrator wires one in. Standalone CLI use and every
+     call the audit-orchestrator makes supply no `search_fn`, so the default
+     audit is unaffected and this check contributes only an honest
+     `coverage.checks_skipped` line, same as before.
+
+5. **`superseded_claims_corroboration`** — **out of scope, not just skipped.**
+   Cross-checking whether *live assistants* (ChatGPT / Perplexity / Gemini)
+   still repeat a specific stale fact requires querying those assistants
+   directly, which stays a documented human protocol at
+   `research/tier_b_c_queries.md` rather than an automated check, regardless
+   of whether a `search_fn` is supplied. `external_corroboration` above
+   covers a narrower, automatable slice of the same Appendix-D problem
+   (does anything independent corroborate the brand's identity at all) —
+   it does not replace this one.
 
 ## Output
 
-A list of `Finding` objects. Standalone `run.py` also records
-`superseded_claims_corroboration` in `coverage.checks_skipped` with the reason.
+A list of `Finding` objects. Standalone `run.py` records
+`external_corroboration` in `coverage.checks_skipped` unless a `search_fn`
+was supplied, and always records `superseded_claims_corroboration` skipped
+with its reason.
+
+See `references/confidence-notes.md` for how sure we are that fixing each of
+the checks above actually produces the claimed benefit (separate from
+severity) — several of this skill's claims are about how an assistant
+internally weighs conflicting or absent freshness/identity signals, which no
+vendor documents; those are marked unverified rather than guessed at.
 
 ## Guardrails
 
 Same as the marketplace: `GET`-only, per-hop robots enforcement, size-capped
-responses, shared budget. No external corroboration is attempted; if a claim
-cannot be checked from the page and sitemap alone, it is stated as skipped
-rather than approximated.
+responses, shared budget. No external corroboration is attempted by default;
+if a claim cannot be checked from the page and sitemap alone, it is stated as
+skipped rather than approximated. When a caller opts in via `search_fn`, that
+function's own network calls are the caller's responsibility, not this
+skill's — the marketplace itself still makes none.

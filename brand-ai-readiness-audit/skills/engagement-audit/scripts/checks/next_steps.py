@@ -64,6 +64,7 @@ def check_next_steps(
         without_cta = sorted(p.url for p in pages if not _page_has_cta(p))
         if len(without_cta) < len(pages):
             continue    # at least one page in the template has a CTA
+        sample = ", ".join(without_cta[:3])
         findings.append(Finding(
             id=Report.finding_id(counter),
             title=f"Template {template} offers no action-oriented link",
@@ -71,9 +72,9 @@ def check_next_steps(
             evidence=(
                 f"{len(pages)}/{len(pages)} sampled pages on template "
                 f"{template!r} carry no anchor text matching action phrases "
-                f"(buy, shop, book, subscribe, get started, etc). Visitors "
-                f"landing here have onward links but nothing that reads as "
-                f"a next step."
+                f"(buy, shop, book, subscribe, get started, etc). Examples: "
+                f"{sample}. Visitors landing here have onward links but "
+                f"nothing that reads as a next step."
             ),
             suggested_action=SuggestedAction(
                 summary=(

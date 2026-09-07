@@ -98,6 +98,18 @@ A list of `Finding` objects (see `../audit-orchestrator/references/report-schema
 for the shape). Standalone `run.py` emits a full `Report` with a `coverage`
 block listing every check that ran.
 
+`render_gap` and `js_dependent_content` findings are also read by
+`engagement-audit`'s `visible_wayfinding` and `content_end_orphaning` checks,
+which defer to them instead of raising a duplicate finding when a template's
+raw HTML is already a known JS shell — see
+`references/cross-skill-render-gap.md` for the exact title contract this
+depends on.
+
+See `references/confidence-notes.md` for how sure we are that fixing each of
+the above actually produces the claimed benefit (separate from severity) —
+several checks above rest on a structurally guaranteed mechanism, others on
+advice extended to AI assistants by analogy that no vendor has confirmed.
+
 ## Guardrails
 
 Same as the marketplace: `GET`-only, per-hop robots enforcement, size-capped

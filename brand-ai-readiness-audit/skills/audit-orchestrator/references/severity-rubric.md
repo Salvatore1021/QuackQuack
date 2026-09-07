@@ -116,3 +116,53 @@ A finding is only as good as its `evidence` string. Required of every one:
 - **Names its sample.** `"Crawled 12 product pages"` establishes what the ratio is out of.
 
 Evidence that merely restates the title is a false positive waiting to happen, and gets the finding dropped in aggregation rather than downgraded.
+
+---
+
+## Confidence in the underlying mechanism
+
+Severity (above) scores how bad an observed defect is. **Confidence** is a
+separate axis: how sure we are that fixing it actually produces the claimed
+benefit. The two are easy to conflate because both show up as "how much does
+this matter," but they answer different questions — a `critical` finding can
+rest on a rock-solid mechanism (a robots.txt block) or a `medium` finding can
+rest on a claim nobody has confirmed (a chat widget's session survives
+navigation, inferred from a static HTML scan). Every check across the three
+detector skills is labeled with one of four confidence tiers in its own
+`references/confidence-notes.md`, and every proactive recommendation is
+labeled in `skills/audit-orchestrator/references/recommendation-confidence.md`:
+
+- **strong evidence** — the claimed consequence follows from a protocol,
+  parsing, or interaction mechanism that holds regardless of which consumer
+  (crawler, browser, human, assistant) is involved. Example: a robots.txt
+  disallow rule means a compliant crawler never issues the request at all —
+  the blocked page is structurally unreachable, not just less likely to be
+  seen. Invalid JSON-LD is the same shape of claim: a spec-compliant JSON
+  parser cannot partially consume malformed JSON, so a broken block is
+  discarded outright, not degraded.
+- **moderate evidence** — a widely observed, often vendor-documented
+  correlation with no absolute guarantee. Canonical tags and sitemap
+  `lastmod` are explicitly described by Google itself as *hints*, not
+  directives; well-established web-usability findings (click depth,
+  duplicate titles, missing H1) correlate with worse outcomes without
+  causally guaranteeing one for any individual visitor.
+- **weak/contested evidence** — a popular recommendation, often repeated
+  SEO/content-marketing advice extended to AI assistants by analogy, with no
+  confirmed causal effect for that extension. `llms.txt` is the canonical
+  example: a community-proposed convention with no publicly confirmed
+  adoption by any major AI-assistant vendor.
+- **UNVERIFIED — needs field check** — a claim about a specific, currently
+  opaque consuming system's internal behavior (how a given assistant weighs
+  conflicting signals, whether a given assistant's crawler consumes
+  sitemaps, whether a static HTML scan actually predicts a widget's runtime
+  session behavior) that cannot be honestly sorted into the three tiers
+  above without guessing. Every `UNVERIFIED` item across the marketplace is
+  also listed in `/audit-plan/needs-verification.md` for a human to check
+  directly against a live target.
+
+**This label does not change severity, and it does not remove or soften any
+check.** A `high` finding backed by weak evidence still fires as `high` — the
+label is there so a reader prioritizing a long list of fixes can choose to
+work through `strong`-evidence items first, on the reasonable assumption that
+those are guaranteed to help, before spending effort on items whose benefit
+is plausible but unconfirmed.

@@ -59,6 +59,12 @@
 
     "coverage": {
       "$ref": "#/$defs/coverage"
+    },
+
+    "skipped_checks": {
+      "type": "array",
+      "description": "INSUFFICIENT_EVIDENCE outcomes from every check that ran: a condition the check evaluated but could not resolve either way (data unavailable - a page timed out or required auth - or the condition does not apply to what was crawled, e.g. no chat widget found at all). Distinct from coverage.checks_skipped, which records a whole check that never ran; this records a check that DID run but could not reach a verdict for one specific condition and scope within it. No check may silently omit a condition it evaluated but could not resolve - it must appear here instead of being indistinguishable from a clean pass.",
+      "items": { "$ref": "#/$defs/skipped_result" }
     }
   },
 
@@ -188,6 +194,36 @@
         "pages_fetched": { "type": "integer", "minimum": 0 },
         "robots_disallowed_paths": { "type": "integer", "minimum": 0 },
         "elapsed_seconds": { "type": "number", "minimum": 0 }
+      }
+    },
+
+    "skipped_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check", "condition", "scope", "reason", "source_skill"],
+      "description": "One condition a check evaluated but could not resolve either way (INSUFFICIENT_EVIDENCE).",
+      "properties": {
+        "check": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Function-level check name, matching coverage.checks_run / the skill's SKILL.md numbering, e.g. 'crawlability'."
+        },
+        "condition": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The specific thing evaluated within that check, e.g. 'canonical_missing' or 'session_persistence'."
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What was evaluated: 'site', 'template:<name>', or 'page:<url>'."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why evaluation could not happen: data unavailable (timeout, auth wall, too small a sample) or not applicable to what was crawled (e.g. no chat widget found at all)."
+        },
+        "source_skill": { "$ref": "#/$defs/source_skill" }
       }
     }
   }

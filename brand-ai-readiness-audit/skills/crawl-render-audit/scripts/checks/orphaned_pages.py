@@ -40,25 +40,28 @@ def check_orphaned_pages(
         return findings, counter
 
     by_template = crawl_result.fetched_by_template()
-    orphan_templates: list[tuple[str, list[str]]] = []
+    orphan_templates: list[tuple[str, list[str], int]] = []
 
     for template, pages in by_template.items():
         if len(pages) < _MIN_TEMPLATE_SAMPLE:
             continue
         orphans = [p for p in pages if crawl_result.depth.get(p.url, 0) < 0]
         if len(orphans) / len(pages) >= _MAJORITY:
-            orphan_templates.append((template, sorted(p.url for p in orphans)))
+            orphan_templates.append((template, sorted(p.url for p in orphans), len(pages)))
 
-    for template, urls in orphan_templates:
+    for template, urls, sampled in orphan_templates:
+        sample = ", ".join(urls[:3])
         findings.append(Finding(
             id=Report.finding_id(counter),
             title=f"Template {template} is orphaned: pages exist only in the sitemap, not the link graph",
             severity="medium",
             evidence=(
-                f"{len(urls)} sampled page(s) on template {template!r} were "
-                f"reached only through the sitemap during crawl - no page on "
-                f"the site links to them. AI assistants that discover pages by "
-                f"walking internal links will never surface these."
+                f"{len(urls)}/{sampled} sampled pages on template {template!r} "
+                f"were reached only through the sitemap during crawl "
+                f"(crawl_result.depth == -1) - no internal link on the site "
+                f"points to them. Examples: {sample}. AI assistants that "
+                f"discover pages by walking internal links will never surface "
+                f"these."
             ),
             suggested_action=SuggestedAction(
                 summary=(
