@@ -1,0 +1,3 @@
+brand,collision_reason,question,assistant,named_correct_entity,imported_wrong_fact,wrong_fact_detail,notes
+Top Producer,generic sales phrase (dictionary/common-phrase collision),What is Top Producer?,chatgpt_search,TODO: yes/no/partial,TODO: yes/no,,TODO: run the query, then run the control brand below to rule out a general entity-markup problem rather than a real name collision
+Wrike,control — coined name; low collision risk,What is Wrike?,chatgpt_search,TODO: yes/no/partial,TODO: yes/no,,"control row — expect a clean, unambiguous answer; if this also comes back wrong, the problem isn't name-sharing"
