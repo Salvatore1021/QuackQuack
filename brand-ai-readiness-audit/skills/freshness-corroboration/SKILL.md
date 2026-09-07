@@ -103,6 +103,12 @@ A list of `Finding` objects. Standalone `run.py` records
 was supplied, and always records `superseded_claims_corroboration` skipped
 with its reason.
 
+See `references/confidence-notes.md` for how sure we are that fixing each of
+the checks above actually produces the claimed benefit (separate from
+severity) — several of this skill's claims are about how an assistant
+internally weighs conflicting or absent freshness/identity signals, which no
+vendor documents; those are marked unverified rather than guessed at.
+
 ## Guardrails
 
 Same as the marketplace: `GET`-only, per-hop robots enforcement, size-capped

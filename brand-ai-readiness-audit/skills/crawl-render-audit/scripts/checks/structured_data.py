@@ -17,10 +17,13 @@ Three failure modes:
 from __future__ import annotations
 
 from common.link_crawler import CrawlResult
+from common.outcomes import FAIL, INSUFFICIENT_EVIDENCE, PASS, CheckOutcome
 from common.schema import Finding, Report, SuggestedAction
 from common.structured_data import extract as extract_structured_data
 
 __all__ = ["check_structured_data"]
+
+_CHECK = "structured_data"
 
 _ENTITY_TYPES = ("Organization", "LocalBusiness", "Corporation", "Store", "OnlineStore", "Restaurant")
 
@@ -28,12 +31,19 @@ _ENTITY_TYPES = ("Organization", "LocalBusiness", "Corporation", "Store", "Onlin
 def check_structured_data(
     crawl_result: CrawlResult,
     counter_start: int = 1,
-) -> tuple[list[Finding], int]:
+) -> tuple[list[Finding], int, list[CheckOutcome]]:
     findings: list[Finding] = []
+    outcomes: list[CheckOutcome] = []
     counter = counter_start
 
     if not crawl_result.pages:
-        return findings, counter
+        for condition in ("no_structured_data", "invalid_jsonld", "no_entity"):
+            outcomes.append(CheckOutcome(
+                check=_CHECK, condition=condition, status=INSUFFICIENT_EVIDENCE,
+                detail="no pages fetched; cannot assess structured data.",
+                scope="site", source_skill="crawl-render-audit",
+            ))
+        return findings, counter, outcomes
 
     by_page = {url: extract_structured_data(page.soup) for url, page in crawl_result.pages.items()}
 
@@ -75,8 +85,24 @@ def check_structured_data(
             source_skill="crawl-render-audit",
             affected_urls=tuple(sorted(by_page)[:5]),
         ))
+        outcomes.append(CheckOutcome(
+            check=_CHECK, condition="no_structured_data", status=FAIL,
+            detail=findings[-1].evidence, scope="site",
+            finding_id=findings[-1].id, source_skill="crawl-render-audit",
+        ))
         counter += 1
-        return findings, counter    # nothing else to say without any data
+        # Deliberately no early return: invalid_jsonld and no_entity are
+        # still independently, honestly evaluable even when there is zero
+        # structured data at all (0 blocks trivially means 0 invalid blocks,
+        # and "no entity" is genuinely true here too) - see common/outcomes.py
+        # and the confidence-notes rationale for why accuracy of the
+        # tri-state wins over avoiding a second, non-redundant finding.
+    else:
+        outcomes.append(CheckOutcome(
+            check=_CHECK, condition="no_structured_data", status=PASS,
+            detail=f"{sum(1 for sd in by_page.values() if not sd.is_empty)}/{len(by_page)} sampled pages carry some structured data.",
+            scope="site", source_skill="crawl-render-audit",
+        ))
 
     # -- Broken JSON-LD --------------------------------------------------------
     broken_pages = sorted(
@@ -114,7 +140,18 @@ def check_structured_data(
             source_skill="crawl-render-audit",
             affected_urls=tuple(broken_pages[:10]),
         ))
+        outcomes.append(CheckOutcome(
+            check=_CHECK, condition="invalid_jsonld", status=FAIL,
+            detail=findings[-1].evidence, scope="site",
+            finding_id=findings[-1].id, source_skill="crawl-render-audit",
+        ))
         counter += 1
+    else:
+        outcomes.append(CheckOutcome(
+            check=_CHECK, condition="invalid_jsonld", status=PASS,
+            detail=f"0/{len(by_page)} sampled pages carry unparseable JSON-LD.",
+            scope="site", source_skill="crawl-render-audit",
+        ))
 
     # -- No entity anywhere ----------------------------------------------------
     has_entity = any(sd.has_type(*_ENTITY_TYPES) for sd in by_page.values())
@@ -126,7 +163,9 @@ def check_structured_data(
             evidence=(
                 f"None of the {len(by_page)} sampled pages carry a JSON-LD "
                 f"Organization, LocalBusiness, or comparable entity type. "
-                f"Assistants must guess identity from domain and prose."
+                f"Checked: {', '.join(sorted(by_page)[:3])}"
+                f"{', ...' if len(by_page) > 3 else ''}. Assistants must guess "
+                f"identity from domain and prose."
             ),
             suggested_action=SuggestedAction(
                 summary=(
@@ -146,7 +185,19 @@ def check_structured_data(
             ),
             category="discoverability",
             source_skill="crawl-render-audit",
+            affected_urls=tuple(sorted(by_page)[:5]),
+        ))
+        outcomes.append(CheckOutcome(
+            check=_CHECK, condition="no_entity", status=FAIL,
+            detail=findings[-1].evidence, scope="site",
+            finding_id=findings[-1].id, source_skill="crawl-render-audit",
         ))
         counter += 1
+    else:
+        outcomes.append(CheckOutcome(
+            check=_CHECK, condition="no_entity", status=PASS,
+            detail=f"at least one of {len(by_page)} sampled pages declares an Organization/LocalBusiness/... entity type.",
+            scope="site", source_skill="crawl-render-audit",
+        ))
 
-    return findings, counter
+    return findings, counter, outcomes

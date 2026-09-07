@@ -105,6 +105,11 @@ raw HTML is already a known JS shell — see
 `references/cross-skill-render-gap.md` for the exact title contract this
 depends on.
 
+See `references/confidence-notes.md` for how sure we are that fixing each of
+the above actually produces the claimed benefit (separate from severity) —
+several checks above rest on a structurally guaranteed mechanism, others on
+advice extended to AI assistants by analogy that no vendor has confirmed.
+
 ## Guardrails
 
 Same as the marketplace: `GET`-only, per-hop robots enforcement, size-capped

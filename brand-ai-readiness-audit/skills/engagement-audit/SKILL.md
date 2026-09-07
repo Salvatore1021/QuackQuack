@@ -125,6 +125,11 @@ A list of `Finding` objects, all categorised as `engagement` and sourced from
 `engagement-audit`. Standalone `run.py` emits a full `Report` with a
 `coverage` block.
 
+See `references/confidence-notes.md` for how sure we are that fixing each of
+the checks above actually produces the claimed benefit (separate from
+severity) — several rest on established UX research, others (e.g. the chat
+widget check's own disclosed static-approximation limit) are unverified.
+
 ## Guardrails
 
 Same as the marketplace: `GET`-only, per-hop robots enforcement, size-capped

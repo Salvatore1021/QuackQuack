@@ -120,9 +120,14 @@ def check_orientation(
             title="No breadcrumbs (BreadcrumbList JSON-LD) anywhere on the site",
             severity="low",
             evidence=(
-                f"Across {len(crawl_result.pages)} fetched pages, no page "
-                f"declares a BreadcrumbList JSON-LD block. Deep-linked visitors "
-                f"cannot see where in the site hierarchy they arrived."
+                f"0/{len(crawl_result.pages)} fetched pages declare a "
+                f"BreadcrumbList JSON-LD block (checked via <script "
+                f"type=\"application/ld+json\"> parsing on every fetched "
+                f"page). This covers only the machine-readable signal search "
+                f"engines and assistants parse directly; see the separate "
+                f"'No visible breadcrumb trail' finding (visible_wayfinding "
+                f"check) for whether a human-visible breadcrumb UI exists "
+                f"independent of this markup."
             ),
             suggested_action=SuggestedAction(
                 summary=(
@@ -147,6 +152,7 @@ def check_orientation(
             ),
             category="engagement",
             source_skill="engagement-audit",
+            affected_urls=tuple(sorted(crawl_result.pages)[:5]),
         ))
         counter += 1
 

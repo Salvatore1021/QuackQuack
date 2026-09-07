@@ -55,15 +55,33 @@ def check_entity_identity(
     counter = counter_start
 
     entities: list[dict] = []
-    for page in crawl_result.pages.values():
+    entity_urls: list[str] = []
+    broken_jsonld_urls: list[str] = []
+    for url, page in crawl_result.pages.items():
         if page.soup is None:
             continue
         sd = extract_structured_data(page.soup)
+        if sd.invalid_blocks:
+            broken_jsonld_urls.append(url)
         for entity_type in _ENTITY_TYPES:
-            entities.extend(sd.nodes_of_type(entity_type))
+            found = sd.nodes_of_type(entity_type)
+            entities.extend(found)
+            entity_urls.extend([url] * len(found))
 
     # -- No entity anywhere ----------------------------------------------------
     if not entities:
+        broken_note = ""
+        if broken_jsonld_urls:
+            broken_sample = ", ".join(sorted(broken_jsonld_urls)[:3])
+            broken_note = (
+                f" {len(broken_jsonld_urls)}/{len(crawl_result.pages)} of these "
+                f"pages carry a JSON-LD block that fails to parse ({broken_sample}) "
+                f"- see the crawl-render-audit finding 'Pages ship invalid "
+                f"JSON-LD that consumers will discard' for the same pages. An "
+                f"Organization/LocalBusiness entity may be declared there but "
+                f"discarded by every consumer because the block is malformed, "
+                f"not because identity was never attempted."
+            )
         findings.append(Finding(
             id=Report.finding_id(counter),
             title="Site does not machine-readably declare its own identity",
@@ -71,8 +89,8 @@ def check_entity_identity(
             evidence=(
                 f"None of the {len(crawl_result.pages)} fetched pages carry an "
                 f"Organization, LocalBusiness, Corporation, or comparable entity "
-                f"JSON-LD block. Every assistant answer about 'what is this brand' "
-                f"is stitched together from prose."
+                f"JSON-LD block.{broken_note} Every assistant answer about "
+                f"'what is this brand' is stitched together from prose."
             ),
             suggested_action=SuggestedAction(
                 summary=(
@@ -101,6 +119,7 @@ def check_entity_identity(
             ),
             category="discoverability",
             source_skill="freshness-corroboration",
+            affected_urls=tuple(sorted(crawl_result.pages)[:5]),
         ))
         counter += 1
         return findings, counter
@@ -108,16 +127,19 @@ def check_entity_identity(
     # -- Entity present but no sameAs ------------------------------------------
     with_sameas = [e for e in entities if _same_as_urls(e)]
     if not with_sameas:
+        pages_with_entities = sorted(set(entity_urls))
+        sameas_sample = ", ".join(pages_with_entities[:3])
         findings.append(Finding(
             id=Report.finding_id(counter),
             title="Entity declared but no sameAs links to external identity sources",
             severity="medium",
             evidence=(
-                f"{len(entities)} entity JSON-LD node(s) found but none declare "
-                f"a sameAs pointing to Wikipedia, Wikidata, LinkedIn, Crunchbase, "
-                f"or an official social profile. Assistants have no independent "
-                f"corroboration for the site's identity claim, which is what "
-                f"makes name collisions cross over."
+                f"{len(entities)} entity JSON-LD node(s) found across "
+                f"{len(pages_with_entities)} page(s) ({sameas_sample}) but none "
+                f"declare a sameAs pointing to Wikipedia, Wikidata, LinkedIn, "
+                f"Crunchbase, or an official social profile. Assistants have no "
+                f"independent corroboration for the site's identity claim, "
+                f"which is what makes name collisions cross over."
             ),
             suggested_action=SuggestedAction(
                 summary=(
@@ -137,6 +159,7 @@ def check_entity_identity(
             ),
             category="discoverability",
             source_skill="freshness-corroboration",
+            affected_urls=tuple(pages_with_entities[:10]),
         ))
         counter += 1
 

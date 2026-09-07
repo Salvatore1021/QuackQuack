@@ -44,6 +44,7 @@ __all__ = [
     "Finding",
     "Recommendation",
     "SkippedCheck",
+    "SkippedResult",
     "Coverage",
     "Report",
 ]
@@ -375,6 +376,59 @@ class SkippedCheck:
         return skipped
 
 
+@dataclass(frozen=True)
+class SkippedResult:
+    """One condition a check evaluated but could not resolve either way -
+    ``INSUFFICIENT_EVIDENCE`` (see ``common/outcomes.py``), never silently
+    dropped as if it had passed.
+
+    Distinct from ``SkippedCheck``/``Coverage.checks_skipped``, which
+    records a *whole check* that never ran at all (e.g. ``js_dependent_content``
+    without a ``--render`` pass, or ``external_corroboration`` with no
+    ``search_fn``). This records a check that DID run but could not reach a
+    verdict for one specific condition, at one specific scope, within it -
+    a page that timed out, a template with too small a sample, a condition
+    that does not apply to what was crawled (no chat widget found at all).
+    """
+
+    check: str
+    condition: str
+    scope: str
+    reason: str
+    source_skill: str
+
+    def validate(self, path: str = "skipped_checks[]") -> None:
+        _require_text(self.check, f"{path}.check")
+        _require_text(self.condition, f"{path}.condition")
+        _require_text(self.scope, f"{path}.scope")
+        _require_text(self.reason, f"{path}.reason")
+        _require_choice(self.source_skill, SOURCE_SKILLS, f"{path}.source_skill")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "check": self.check,
+            "condition": self.condition,
+            "scope": self.scope,
+            "reason": self.reason,
+            "source_skill": self.source_skill,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any], path: str = "skipped_checks[]") -> "SkippedResult":
+        if not isinstance(raw, dict):
+            raise SchemaError(f"{path}: expected an object, got {type(raw).__name__}")
+        _reject_unknown(raw, ("check", "condition", "scope", "reason", "source_skill"), path)
+        result = cls(
+            check=raw.get("check"),  # type: ignore[arg-type]
+            condition=raw.get("condition"),  # type: ignore[arg-type]
+            scope=raw.get("scope"),  # type: ignore[arg-type]
+            reason=raw.get("reason"),  # type: ignore[arg-type]
+            source_skill=raw.get("source_skill"),  # type: ignore[arg-type]
+        )
+        result.validate(path)
+        return result
+
+
 @dataclass
 class Coverage:
     """Disclosed scope of the audit.
@@ -476,6 +530,10 @@ class Report:
     findings: list[Finding] = field(default_factory=list)
     proactive_recommendations: list[Recommendation] = field(default_factory=list)
     coverage: Optional[Coverage] = None
+    #: INSUFFICIENT_EVIDENCE outcomes from every check that ran (see
+    #: common/outcomes.py). Distinct from coverage.checks_skipped - see
+    #: SkippedResult's docstring for the difference.
+    skipped_checks: list[SkippedResult] = field(default_factory=list)
 
     # -- construction helpers ---------------------------------------------
 
@@ -552,6 +610,13 @@ class Report:
                 raise SchemaError("coverage: expected a Coverage")
             self.coverage.validate()
 
+        for i, skipped in enumerate(self.skipped_checks):
+            if not isinstance(skipped, SkippedResult):
+                raise SchemaError(
+                    f"skipped_checks[{i}]: expected a SkippedResult, got {type(skipped).__name__}"
+                )
+            skipped.validate(f"skipped_checks[{i}]")
+
         # Belt and braces. summary() derives these, so a mismatch here means the
         # derivation itself broke rather than a caller miscounting.
         summary = self.summary()
@@ -580,6 +645,17 @@ class Report:
             ]
         if self.coverage is not None:
             out["coverage"] = self.coverage.to_dict()
+        if self.skipped_checks:
+            # Deterministic order, same rationale as Coverage.checks_skipped:
+            # crawl order must not leak into the report and make two
+            # identical audits diff.
+            out["skipped_checks"] = [
+                s.to_dict()
+                for s in sorted(
+                    self.skipped_checks,
+                    key=lambda s: (s.source_skill, s.check, s.condition, s.scope),
+                )
+            ]
         return out
 
     def to_json(self, indent: int = 2) -> str:
@@ -600,7 +676,7 @@ class Report:
         _reject_unknown(
             raw,
             ("site", "audited_at", "summary", "findings",
-             "proactive_recommendations", "coverage"),
+             "proactive_recommendations", "coverage", "skipped_checks"),
             "report",
         )
 
@@ -620,6 +696,10 @@ class Report:
                 if isinstance(raw.get("coverage"), dict)
                 else None
             ),
+            skipped_checks=[
+                SkippedResult.from_dict(s, f"skipped_checks[{i}]")
+                for i, s in enumerate(raw.get("skipped_checks", []) or [])
+            ],
         )
         report.validate()
 

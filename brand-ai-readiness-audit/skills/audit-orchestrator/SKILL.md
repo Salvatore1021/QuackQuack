@@ -116,7 +116,12 @@ A single JSON document validating against
 
 See `references/severity-rubric.md` for how severity is assigned and how it maps
 to `suggested_action.priority`, and `references/report-schema.json` for the full
-JSON Schema.
+JSON Schema. Severity is not the same axis as confidence: see
+`references/severity-rubric.md`'s "Confidence in the underlying mechanism"
+section, each detector skill's own `references/confidence-notes.md`, and
+`references/recommendation-confidence.md` for the five proactive
+recommendations — every `UNVERIFIED` item across all of these is also listed
+in `/audit-plan/needs-verification.md`.
 
 ## Guardrails
 

@@ -20,7 +20,7 @@ from __future__ import annotations
 from common.fetch import Fetcher
 from common.link_crawler import CrawlResult, normalize_url
 from common.schema import Finding, Report, SuggestedAction
-from common.sitemap import SitemapResult
+from common.sitemap import SitemapResult, discover_sitemap_urls
 
 __all__ = ["check_sitemap_health"]
 
@@ -52,16 +52,23 @@ def check_sitemap_health(
 
     # -- No sitemap at all -----------------------------------------------------
     if not sitemap.found:
+        candidates = discover_sitemap_urls(fetcher, crawl_result.seed)
+        candidate_list = ", ".join(candidates[:8]) + (", ..." if len(candidates) > 8 else "")
+        error_note = (
+            f" {len(sitemap.errors)} of those returned a server error rather "
+            f"than a clean 404: {'; '.join(sitemap.errors[:3])}."
+            if sitemap.errors else ""
+        )
         findings.append(Finding(
             id=Report.finding_id(counter),
             title="No sitemap discovered at any conventional location",
             severity="high",
             evidence=(
-                "Neither robots.txt nor the conventional paths "
-                "(/sitemap.xml, /sitemap_index.xml, /sitemap-index.xml, "
-                "/sitemap1.xml) returned a parseable sitemap. Crawlers fall "
-                "back to link-graph discovery, which misses orphaned pages and "
-                "cannot prioritise updates."
+                f"Checked {len(candidates)} location(s) for a sitemap: "
+                f"{candidate_list}. None returned a parseable <urlset> or "
+                f"<sitemapindex> document (0/{len(candidates)} succeeded)."
+                f"{error_note} Crawlers fall back to link-graph discovery, "
+                f"which misses orphaned pages and cannot prioritise updates."
             ),
             suggested_action=SuggestedAction(
                 summary=(
@@ -81,6 +88,7 @@ def check_sitemap_health(
             ),
             category="discoverability",
             source_skill="crawl-render-audit",
+            affected_urls=tuple(candidates[:10]),
         ))
         counter += 1
         return findings, counter
