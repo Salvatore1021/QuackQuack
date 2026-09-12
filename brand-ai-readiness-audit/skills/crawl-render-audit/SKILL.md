@@ -42,6 +42,30 @@ Seven checks run in a fixed order over the shared crawl. Each returns a list of
 
 1. **`crawlability`** (`scripts/checks/crawlability.py`)
    - **critical** — seed URL disallowed by `robots.txt`.
+   - **critical** — robots.txt allows the generic crawler but disallows *every*
+     citation-critical agent (GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot,
+     Google-Extended). The site can rank in conventional search while being
+     absent from every index assistants cite from.
+   - **high** — some, but not all, citation-critical agents are blocked; the
+     finding names which ones, because it is those specific assistants that
+     cannot cite the site.
+   - **low** — only secondary agents (CCBot, Bytespider, Amazonbot, cohere-ai,
+     YouBot and similar) are blocked. Deliberately *not* `high`: a screen of
+     all 266 domains in the Tier A corpus (`research/access_screen.csv`) found
+     20.7% of domains an assistant **actually cited** carry a block like this,
+     against 18.5% of ignored ones. It demonstrably does not prevent citation,
+     so scoring it higher would raise a false alarm on one healthy site in five.
+   - 16 AI crawler tokens are checked in total (see `AI_CRAWLER_AGENTS`).
+     Suppressed entirely when robots blocks the generic crawler too, because the
+     site-wide critical above already covers that, and reported as
+     INSUFFICIENT_EVIDENCE when robots.txt could not be read.
+   - **high** — the origin refuses this crawler (401/403/429) on URLs a
+     mainstream desktop browser User-Agent is served normally. robots.txt
+     states a policy; an edge WAF decides what is actually served, and the two
+     can disagree silently. The comparison uses a generic browser string, never
+     an impersonated crawler name: services that allowlist *verified* bots by IP
+     and reverse DNS would refuse a spoofed "GPTBot" precisely because it is
+     spoofed, which would make the finding a false positive.
    - **high** — pages carry `meta robots="noindex"`.
    - **medium** — a template majority ships no `<link rel=canonical>`.
    - **medium** — canonical points to a structurally different URL (path or host
@@ -64,6 +88,14 @@ Seven checks run in a fixed order over the shared crawl. Each returns a list of
      absent — consumers discard the whole block).
    - **medium** — no `Organization` / `LocalBusiness` / `Corporation` /
      `Store` / `OnlineStore` / `Restaurant` type declared anywhere.
+   - **high** — a **product or article template** carries no `Product` /
+     `Offer` (resp. `Article` / `BlogPosting`) markup on any sampled page.
+     The three conditions above are site-wide and pass as soon as one page
+     anywhere has markup, so a site whose homepage declares an
+     `Organization` while every product page ships nothing read as healthy.
+     Only templates whose URL path names them a product or article surface
+     are checked, so no type is demanded of a template nobody can say
+     needs one.
 
 4. **`fact_explicitness`** (`scripts/checks/fact_explicitness.py`)
    - **medium** — "phantom facts": `Offer.price`, `Product.offers.price`, or
@@ -109,6 +141,15 @@ See `references/confidence-notes.md` for how sure we are that fixing each of
 the above actually produces the claimed benefit (separate from severity) —
 several checks above rest on a structurally guaranteed mechanism, others on
 advice extended to AI assistants by analogy that no vendor has confirmed.
+
+## Field evidence
+
+Every threshold and severity above is calibrated against live field research,
+not extended from SEO folklore. The full write-up — the 8.0% rank/citation
+overlap, the paired controls, the AI-crawler prevalence screen across 266
+domains, and the hypotheses that were tested and **refuted** — is in
+[`references/field-evidence.md`](references/field-evidence.md) and
+`research/findings.md`.
 
 ## Guardrails
 

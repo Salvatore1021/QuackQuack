@@ -32,12 +32,30 @@ import requests
 
 from .budget import Budget
 
-__all__ = ["DEFAULT_USER_AGENT", "FetchResult", "RobotsPolicy", "Fetcher", "origin_of"]
+__all__ = ["DEFAULT_USER_AGENT", "BROWSER_PROBE_USER_AGENT", "FetchResult",
+           "looks_like_bot_challenge",
+           "RobotsPolicy", "Fetcher", "origin_of"]
 
 #: Identifies the crawler honestly and points at what it does. A site operator
 #: reading their logs should be able to tell what hit them and why.
 DEFAULT_USER_AGENT = (
     "brand-ai-readiness-audit/0.1 (read-only AI-readiness audit; respects robots.txt)"
+)
+
+#: A mainstream desktop browser string, used *only* by ``Fetcher.probe_status``
+#: to answer one question: does this server treat a non-browser client
+#: differently from a browser?
+#:
+#: This is deliberately a generic browser UA and never an impersonation of a
+#: named crawler. Cloudflare and similar services allowlist *verified* bots by
+#: IP and reverse DNS, so a 403 returned to a string claiming to be "GPTBot"
+#: from an unverified address may simply mean "you are not GPTBot" - which
+#: would make any finding built on it a false positive. Comparing our own
+#: honest UA against a browser supports only the claim we can actually
+#: substantiate: this origin serves browsers and refuses automated clients.
+BROWSER_PROBE_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 )
 
 _HTML_TYPES = ("text/html", "application/xhtml+xml")
@@ -102,6 +120,37 @@ class FetchResult:
             if key.lower() == lowered:
                 return value
         return None
+
+
+#: Markers of an interstitial bot-protection challenge served in place of the
+#: page. These are pages the origin returns (usually 403/503) to any client that
+#: cannot execute JavaScript and solve a challenge. Detecting them matters
+#: because the honest diagnosis is very different from "the site is down":
+#: the content exists and humans see it, but every crawler without a JS runtime
+#: - which includes several assistant crawlers - receives this instead.
+_CHALLENGE_MARKERS = (
+    "just a moment",              # Cloudflare interstitial title
+    "cf-browser-verification",
+    "challenge-platform",
+    "cf_chl_opt",
+    "checking your browser",
+    "attention required! | cloudflare",
+    "ddos protection by",
+    "please enable javascript and cookies to continue",
+)
+
+
+def looks_like_bot_challenge(body: str, headers: Optional[dict] = None) -> bool:
+    """Whether a response body is an interstitial bot-protection challenge."""
+    if not body:
+        return False
+    lowered = body[:4000].lower()
+    if any(marker in lowered for marker in _CHALLENGE_MARKERS):
+        return True
+    # cf-ray alone is not evidence - Cloudflare fronts a large share of the web
+    # and serves plenty of legitimate 200s - so it only counts alongside a
+    # refusal-shaped body.
+    return False
 
 
 @dataclass
@@ -242,6 +291,7 @@ class Fetcher:
         allow_non_html: bool = False,
         count_as_page: bool = True,
         retries: int = 1,
+        user_agent: Optional[str] = None,
     ) -> Optional[FetchResult]:
         """Fetch one URL, or return ``None`` if it could not or should not be fetched.
 
@@ -267,7 +317,7 @@ class Fetcher:
                 return None
 
             chain.append(current)
-            response = self._request_once(current, retries=retries)
+            response = self._request_once(current, retries=retries, user_agent=user_agent)
             if response is None:
                 return FetchResult(
                     url=url, final_url=current, status=0, headers={}, body="",
@@ -290,7 +340,21 @@ class Fetcher:
                 redirect_chain=tuple(chain), error="too many redirects",
             )
 
-        content, truncated = self._read_capped(response)
+        try:
+            content, truncated = self._read_capped(response)
+        except (requests.RequestException, OSError) as exc:
+            # stream=True means the body arrives here, outside the retry loop in
+            # _request_once. A connection dropped mid-body is a failed fetch for
+            # this URL and nothing more.
+            self.budget.note_error()
+            response.close()
+            return FetchResult(
+                url=url, final_url=current, status=response.status_code,
+                headers=dict(response.headers), body="", content=b"",
+                content_type="", elapsed=time.monotonic() - started,
+                redirect_chain=tuple(chain),
+                error=f"body read failed: {type(exc).__name__}",
+            )
         content_type = (response.headers.get("Content-Type") or "").lower()
         self.budget.note_request(nbytes=len(content), is_page=count_as_page)
 
@@ -318,13 +382,41 @@ class Fetcher:
             truncated=truncated,
         )
 
+    def probe_status(self, url: str, *, user_agent: str) -> Optional[int]:
+        """Return the HTTP status this origin gives ``url`` for ``user_agent``.
+
+        A single robots-gated, politeness-delayed GET that is never counted as
+        a page and never parsed. Its only job is to compare how a server treats
+        different clients, so redirects are followed and only the final status
+        is reported. Returns ``None`` when robots disallows the URL, the budget
+        is out of time, or the request could not be made at all - none of which
+        are evidence about the server's treatment of clients.
+        """
+        if self.budget.out_of_time or not self.allowed(url):
+            return None
+        headers = dict(self.session.headers)
+        headers["User-Agent"] = user_agent
+        try:
+            self._wait_for_politeness(origin_of(url))
+            response = self.session.get(
+                url,
+                timeout=self.budget.request_timeout,
+                allow_redirects=True,
+                headers=headers,
+            )
+        except requests.RequestException:
+            return None
+        self.budget.note_request(nbytes=len(response.content or b""), is_page=False)
+        return response.status_code
+
     def get_bytes(self, url: str) -> Optional[FetchResult]:
         """Fetch a non-HTML resource (sitemaps, robots) without page accounting."""
         return self.get(url, allow_non_html=True, count_as_page=False)
 
     # -- internals ----------------------------------------------------------
 
-    def _request_once(self, url: str, *, retries: int) -> Optional[requests.Response]:
+    def _request_once(self, url: str, *, retries: int,
+                      user_agent: Optional[str] = None) -> Optional[requests.Response]:
         origin = origin_of(url)
         attempt = 0
         while True:
@@ -332,13 +424,21 @@ class Fetcher:
                 return None
             try:
                 self._wait_for_politeness(origin)
+                headers = None
+                if user_agent and user_agent != self.user_agent:
+                    headers = {"User-Agent": user_agent}
                 return self.session.get(
                     url,
                     timeout=self.budget.request_timeout,
                     allow_redirects=False,   # followed manually, so robots applies per hop
                     stream=True,
+                    headers=headers,
                 )
-            except requests.RequestException:
+            except (requests.RequestException, OSError):
+                # OSError covers what urllib3 does not always wrap: ssl.SSLError
+                # and its EOF/timeout subclasses, socket.timeout (TimeoutError in
+                # 3.10+), and connection resets. One flaky host must degrade to a
+                # skipped URL, never take down an audit of the whole site.
                 self.budget.note_error()
                 attempt += 1
                 # One retry, and only for transport-level failures. A 4xx/5xx is a
@@ -375,8 +475,8 @@ class Fetcher:
         defaults ``text/*`` with no declared charset to ISO-8859-1, which turns
         every UTF-8 page into mojibake. Since a core measurement here is how much
         readable text a page contains, mis-decoding would corrupt the numbers the
-        render-gap check depends on - and would do it worst on exactly the
-        non-English sites the corpus is meant to cover.
+        render-gap check depends on - including on ordinary English pages that
+        carry curly quotes, dashes or currency symbols.
 
         Order: declared charset, then the document's own meta charset, then UTF-8,
         then a permissive fallback.

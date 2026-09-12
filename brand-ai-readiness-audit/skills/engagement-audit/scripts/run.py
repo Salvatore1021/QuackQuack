@@ -74,6 +74,7 @@ def run_checks(
 ) -> tuple[list[Finding], int]:
     render_gapped_templates = render_gapped_templates or {}
     findings: list[Finding] = []
+    outcomes: list = []
     counter = counter_start
     for check in (
         lambda c: check_orientation(crawl_result, c),
@@ -87,7 +88,13 @@ def run_checks(
         lambda c: check_visible_wayfinding(crawl_result, c, render_gapped_templates),
         lambda c: check_content_end_orphaning(crawl_result, c, render_gapped_templates),
     ):
-        new_findings, counter = check(counter)
+        # Checks that also report a CheckOutcome return a 3-tuple; the rest
+        # still return (findings, counter). Accept both so adding outcome
+        # reporting to a check never breaks the dispatcher.
+        result = check(counter)
+        new_findings, counter = result[0], result[1]
+        if len(result) > 2:
+            outcomes.extend(result[2])
         findings.extend(new_findings)
     return findings, counter
 

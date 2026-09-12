@@ -19,6 +19,7 @@ Two failure modes:
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from urllib.parse import urljoin, urlsplit
 from typing import Any
 
 from common.link_crawler import CrawlResult
@@ -32,6 +33,12 @@ __all__ = ["check_modification_signals"]
 #: One year chosen because seasonal sites (annual events, yearly reports) should
 #: not trigger it, but a genuinely abandoned brand always will.
 _STALE_DAYS = 365
+
+#: Window within which a page's publication date is *reported* as recent. This
+#: is not a calibrated threshold and nothing is scored on it: the field corpus
+#: puts the cited/ignored boundary somewhere under 12 days (n=6), which is far
+#: too little to set a constant. The finding it produces is `info` and says so.
+_RECENT_REPORTING_WINDOW_DAYS = 30
 
 
 def _parse_iso(text: Any) -> datetime | None:
@@ -65,6 +72,94 @@ def _jsonld_modification_dates(crawl_result: CrawlResult) -> list[tuple[datetime
                 if dt is not None:
                     stamps.append((dt, url))
     return stamps
+
+
+#: Types whose publication date describes *this page's own content*. A listing
+#: page (Blog, CollectionPage, WebPage) usually carries the date of its newest
+#: child, so "published 2 days ago" on a blog index means the blog is active,
+#: not that the page is too new to be indexed. Validation caught exactly that
+#: false positive on blog.hubspot.com.
+_ARTICLE_TYPES = {
+    "article", "blogposting", "newsarticle", "techarticle", "report",
+    "scholarlyarticle", "socialmediaposting", "liveblogposting",
+}
+
+
+def _self_url(node: dict) -> str | None:
+    """The URL an article node claims to be about, if it declares one."""
+    main = node.get("mainEntityOfPage")
+    if isinstance(main, dict):
+        main = main.get("@id") or main.get("url")
+    for value in (main, node.get("url"), node.get("@id")):
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def _same_page(candidate: str, page_url: str) -> bool:
+    """Compare a declared URL against the page URL, ignoring scheme, www,
+    trailing slash and fragment. Relative values resolve against the page."""
+    resolved = urljoin(page_url, candidate)
+    def norm(u: str) -> str:
+        parts = urlsplit(u)
+        return (parts.netloc.lower().removeprefix("www.") + parts.path.rstrip("/")) or u
+    return norm(resolved) == norm(page_url)
+
+
+def _article_dates_for(crawl_result: CrawlResult, target_url: str) -> list[datetime]:
+    """Dates from article JSON-LD that is about *this page*, not about pages it
+    links to.
+
+    A listing page routinely embeds an ``Article`` node per linked post -
+    blog.hubspot.com ships 27 of them, the newest two days old - so a bare
+    type check would report the index as "published recently" whenever the blog
+    published anything. Validation caught exactly that. A node therefore counts
+    only when it identifies itself as being about this URL via
+    ``mainEntityOfPage``/``url``/``@id``.
+
+    A node that declares no URL at all is ambiguous, so it counts only when it
+    is the page's *only* article node - then there is nothing else it could be
+    describing. The bias is deliberately toward a missed finding rather than a
+    false one: this is an `info` observation, not a defect.
+    """
+    page = crawl_result.pages.get(target_url)
+    if page is None or page.soup is None:
+        return []
+
+    page_url = page.url or target_url
+    identified: list[datetime] = []
+    unidentified: list[datetime] = []
+    article_nodes = 0
+
+    sd = extract_structured_data(page.soup)
+    for block in sd.valid_blocks:
+        stack: list[Any] = [block.data]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, list):
+                stack.extend(node)
+                continue
+            if not isinstance(node, dict):
+                continue
+            stack.extend(v for v in node.values() if isinstance(v, (dict, list)))
+            raw_type = node.get("@type")
+            types = raw_type if isinstance(raw_type, list) else [raw_type]
+            if not any(isinstance(x, str) and x.lower() in _ARTICLE_TYPES for x in types):
+                continue
+            article_nodes += 1
+            dates = [d for d in (_parse_iso(node.get(k))
+                                 for k in ("datePublished", "dateModified")) if d]
+            if not dates:
+                continue
+            declared = _self_url(node)
+            if declared is None:
+                unidentified.extend(dates)
+            elif _same_page(declared, page_url):
+                identified.extend(dates)
+
+    if identified:
+        return identified
+    return unidentified if article_nodes == 1 else []
 
 
 def _walk_for_dates(node: Any) -> list[str]:
@@ -168,5 +263,54 @@ def check_modification_signals(
             affected_urls=(source_url,),
         ))
         counter += 1
+
+    # -- the audited page may simply be too new to be indexed yet -------------
+    # Google can rank a page within days of publication; assistant retrieval
+    # indexes lag by considerably more. A page can therefore hold a top-5 Google
+    # slot and be absent from every assistant index, with nothing wrong with it.
+    # Field-measured: the one ignored page in the keyboard query was 2 days old
+    # when the queries ran, against cited pages of 12, 131, 135, 176 and 176
+    # days - research/findings.md, Finding 7.
+    seed_dates = _article_dates_for(crawl_result, crawl_result.seed)
+    if seed_dates:
+        seed_newest = max(seed_dates)
+        seed_age_days = (datetime.now(timezone.utc) - seed_newest).total_seconds() / 86400.0
+        if 0 <= seed_age_days <= _RECENT_REPORTING_WINDOW_DAYS:
+            findings.append(Finding(
+                id=Report.finding_id(counter),
+                title="Audited page was published recently and may not be indexed by assistants yet",
+                severity="info",
+                evidence=(
+                    f"{crawl_result.seed} declares article JSON-LD dated "
+                    f"{seed_newest.date().isoformat()}, {seed_age_days:.0f} day(s) "
+                    f"ago. Search engines index new pages within days; the "
+                    f"retrieval indexes assistants cite from lag well behind that. "
+                    f"A page this new can rank in conventional search and still be "
+                    f"absent from every assistant's index, with no defect on the "
+                    f"page itself. The {_RECENT_REPORTING_WINDOW_DAYS}-day window "
+                    f"here is a reporting convention, not a calibrated threshold - "
+                    f"the field corpus is too small (n=6) to place a real boundary."
+                ),
+                suggested_action=SuggestedAction(
+                    summary=(
+                        "Nothing to fix on this page for recency alone. Re-audit, "
+                        "and re-check assistant citations, a few weeks after "
+                        "publication before concluding the page has a problem."
+                    ),
+                    priority="low",
+                    details=(
+                        "Absence of citations for a page this new is expected and "
+                        "is not evidence of a technical fault. Treat the other "
+                        "findings in this report on their own merits; do not read "
+                        "a clean report on a brand-new page as proof that it will "
+                        "be cited once indexed."
+                    ),
+                    effort="quick-win",
+                ),
+                category="discoverability",
+                source_skill="freshness-corroboration",
+                affected_urls=(crawl_result.seed,),
+            ))
+            counter += 1
 
     return findings, counter

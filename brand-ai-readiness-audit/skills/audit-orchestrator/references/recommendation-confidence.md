@@ -38,7 +38,7 @@ query surfaces from an assistant versus plain visible contact-page text.
 **weak/contested evidence** — currently the least evidenced of the five.
 Google narrowed `FAQPage` rich-result eligibility in search significantly a
 few years ago (worth confirming the exact current policy before citing it as
-supporting rationale — see `/audit-plan/needs-verification.md`), which
+supporting rationale — see `docs/needs-verification.md`), which
 already undercuts the search-engine-analogy case this kind of recommendation
 usually leans on. Whether AI assistants weight `FAQPage` markup specifically
 for question-shaped queries, as the rationale claims, is unconfirmed by any

@@ -16,6 +16,8 @@ Three failure modes:
 """
 from __future__ import annotations
 
+import re
+
 from common.link_crawler import CrawlResult
 from common.outcomes import FAIL, INSUFFICIENT_EVIDENCE, PASS, CheckOutcome
 from common.schema import Finding, Report, SuggestedAction
@@ -26,6 +28,39 @@ __all__ = ["check_structured_data"]
 _CHECK = "structured_data"
 
 _ENTITY_TYPES = ("Organization", "LocalBusiness", "Corporation", "Store", "OnlineStore", "Restaurant")
+
+
+_MIN_TEMPLATE_SAMPLE = 2
+
+#: URL-path vocabulary that identifies what a template is *for*, and which
+#: schema.org type an assistant would expect to find on it. Matched on path
+#: segments so ``/products/*`` counts and ``/pages/product-care-guide`` does not.
+_TEMPLATE_EXPECTATIONS: tuple[tuple[re.Pattern, tuple[str, ...], str], ...] = (
+    (re.compile(r"(?:^|/)(?:products?|shop|store|item|items|collections?)(?:/|$)", re.I),
+     ("Product", "ProductGroup", "Offer", "AggregateOffer"), "product"),
+    (re.compile(r"(?:^|/)(?:blogs?|articles?|news|posts?|guides?|stories)(?:/|$)", re.I),
+     ("Article", "BlogPosting", "NewsArticle", "TechArticle"), "article"),
+)
+
+
+def _template_expectations(crawl_result: CrawlResult):
+    """Yield (template, expected_types, label) for templates whose purpose is
+    identifiable from the URL shape.
+
+    Deliberately conservative: only templates whose path names them a product
+    or article surface are checked, because only there can the expected type be
+    inferred without guessing. A template that names itself neither is left
+    alone rather than flagged for missing a type nobody can say it needs.
+    """
+    seen: set[str] = set()
+    for template in crawl_result.templates.values():
+        if template in seen:
+            continue
+        seen.add(template)
+        for pattern, expected, label in _TEMPLATE_EXPECTATIONS:
+            if pattern.search(template):
+                yield template, expected, label
+                break
 
 
 def check_structured_data(
@@ -198,6 +233,76 @@ def check_structured_data(
             check=_CHECK, condition="no_entity", status=PASS,
             detail=f"at least one of {len(by_page)} sampled pages declares an Organization/LocalBusiness/... entity type.",
             scope="site", source_skill="crawl-render-audit",
+        ))
+
+    # -- commercially important templates missing their schema type -----------
+    # The brief's own worked example: "No JSON-LD structured data on product
+    # pages / Crawled 12 product pages; 0/12 contain schema.org markup."
+    #
+    # The three conditions above are all site-wide. They pass as soon as *one*
+    # page anywhere carries markup, so a site whose homepage declares an
+    # Organization while every product page ships nothing reads as healthy -
+    # exactly the case that matters most, because the product page is where the
+    # price, availability and specification live. Observed on royalcanin.com:
+    # five product templates, no Product markup anywhere, and not one finding
+    # from the site-wide checks.
+    by_template = crawl_result.fetched_by_template()
+    for template, expected, label in _template_expectations(crawl_result):
+        pages = [p for p in by_template.get(template, []) if p.soup is not None]
+        if len(pages) < _MIN_TEMPLATE_SAMPLE:
+            continue
+        with_type = [
+            p for p in pages
+            if extract_structured_data(p.soup).has_type(*expected)
+        ]
+        condition = "template_missing_schema"
+        if with_type:
+            outcomes.append(CheckOutcome(
+                check=_CHECK, condition=condition, status=PASS,
+                detail=(f"template {template!r}: {len(with_type)}/{len(pages)} sampled "
+                        f"pages declare {'/'.join(expected)} markup."),
+                scope=f"template:{template}", source_skill="crawl-render-audit",
+            ))
+            continue
+        finding_id = Report.finding_id(counter)
+        findings.append(Finding(
+            id=finding_id,
+            title=f"No {label} structured data on template {template}",
+            severity="high",
+            evidence=(
+                f"0/{len(pages)} sampled pages on template {template!r} carry "
+                f"{'/'.join(expected)} JSON-LD or microdata. This is a "
+                f"{label} template, so the facts an assistant most needs to "
+                f"quote - price, availability, specifications, author, date - "
+                f"have no machine-readable form and must be inferred from prose."
+            ),
+            suggested_action=SuggestedAction(
+                summary=(
+                    f"Add {'/'.join(expected)} JSON-LD to every page on the "
+                    f"{template} template."
+                ),
+                priority="high",
+                details=(
+                    "Emit it server-side in the page template so it is present "
+                    "in the initial HTML, not injected by client JavaScript. "
+                    "For a product: @type Product with name, image, description, "
+                    "sku/gtin, brand, and an offers block carrying price, "
+                    "priceCurrency and availability. For an article: @type "
+                    "Article or BlogPosting with headline, author, datePublished "
+                    "and dateModified. Validate with Google's Rich Results Test "
+                    "before shipping."
+                ),
+                effort="template-change",
+            ),
+            category="discoverability",
+            source_skill="crawl-render-audit",
+            affected_urls=tuple(p.url for p in pages[:10]),
+        ))
+        counter += 1
+        outcomes.append(CheckOutcome(
+            check=_CHECK, condition=condition, status=FAIL,
+            detail=findings[-1].evidence, scope=f"template:{template}",
+            finding_id=finding_id, source_skill="crawl-render-audit",
         ))
 
     return findings, counter, outcomes

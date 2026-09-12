@@ -37,11 +37,18 @@ def _crawl_result(html: str, seed: str = "https://acme-example.com") -> CrawlRes
     return CrawlResult(seed=seed, pages={seed: page})
 
 
-def test_no_search_fn_is_a_noop():
+def test_no_search_fn_reports_the_gap_instead_of_staying_silent():
+    """Previously a pure no-op. Changed deliberately: a report about AI
+    citation must not let "we never looked off-site" live only in
+    coverage.checks_skipped, where a reader scanning findings reads the
+    absence as health. The check still performs no network call."""
     crawl_result = _crawl_result(_ORG_HTML)
     findings, counter = check_external_corroboration(crawl_result, None, counter_start=1)
-    assert findings == []
-    assert counter == 1
+    assert len(findings) == 1
+    assert findings[0].severity == "info"
+    assert findings[0].suggested_action.priority == "low"   # schema caps priority at low
+    assert "not assessed" in findings[0].title
+    assert counter == 2
 
 
 def test_no_extractable_brand_name_is_a_noop():
@@ -88,6 +95,19 @@ def test_corroborated_and_sameas_overlap_produces_no_finding():
         return [{"url": "https://www.linkedin.com/company/acme-example", "title": "", "snippet": ""}]
 
     findings, counter = check_external_corroboration(crawl_result, search_fn, counter_start=1)
+    assert findings == []
+    assert counter == 1
+
+
+def test_empty_provider_result_emits_no_finding():
+    """A provider that returns nothing must not become a "nothing corroborates
+    this brand" finding. Zero results is indistinguishable from a blocked,
+    rate-limited or misconfigured provider, so it is absence of evidence, not
+    evidence of absence. Getting this backwards fired a false `high` finding on
+    every failed lookup."""
+    crawl_result = _crawl_result(_ORG_HTML)
+    findings, counter = check_external_corroboration(
+        crawl_result, lambda q: [], counter_start=1)
     assert findings == []
     assert counter == 1
 

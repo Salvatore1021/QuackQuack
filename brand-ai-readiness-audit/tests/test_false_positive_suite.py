@@ -117,6 +117,8 @@ def test_js_injected_related_content_fires_on_raw_html():
     assert len(findings) == 1
     finding = findings[0]
     assert finding.title.startswith("No related/next content after the article on template")
+    # A raise to `high` was tried on cohort #1 evidence and reverted when
+    # cohort #2 failed to replicate it (p=0.259). See findings.md, Finding 11.
     assert finding.severity == "medium"
     assert counter == 2
 
@@ -187,3 +189,55 @@ def test_chat_widget_with_no_persisted_session_fires_its_own_finding():
     assert finding.title == "Chat widget has no persisted session across page loads"
     assert finding.severity == "medium"
     assert counter == 2
+
+
+# ---------------------------------------------------------------------------
+# content_end_orphaning: a related module placed BEFORE a trailing paragraph
+# ---------------------------------------------------------------------------
+
+def test_related_module_before_a_trailing_paragraph_is_not_a_dead_end():
+    """Worked example from the field corpus: blog.hubspot.com puts an
+    <h2>Related Articles</h2> module inside <main>, then a "Jul 02, 2025"
+    date paragraph after it. The positional "links after the last <p>" proxy
+    saw zero onward links on a 10,500-word article. The page plainly has an
+    onward path, so it must not be reported as a dead end."""
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    for p in (str(root), str(root / "skills" / "engagement-audit" / "scripts")):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    from checks.content_end_orphaning import _has_related_module
+    from common.parse_html import parse
+
+    html = """<html><body><main>
+      <p>Body paragraph one.</p><p>Body paragraph two.</p>
+      <h2>Related Articles</h2>
+      <a href="/a">One</a><a href="/b">Two</a><a href="/c">Three</a>
+      <p>Jul 02, 2025</p>
+    </main></body></html>"""
+    page = parse(html, "https://blog.example.com/post")
+    assert _has_related_module(page.soup.find("main")) is True
+
+
+def test_a_content_heading_about_recommendations_is_not_a_related_module():
+    """Guards the opposite error. An earlier, looser vocabulary matched the bare
+    word "recommend" and fired on <h2>TL;DR Recommendations</h2> - a buying
+    guide's own content - which would have suppressed genuine dead ends."""
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    for p in (str(root), str(root / "skills" / "engagement-audit" / "scripts")):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    from checks.content_end_orphaning import _has_related_module
+    from common.parse_html import parse
+
+    html = """<html><body><main>
+      <p>Intro.</p>
+      <h2>TL;DR Recommendations</h2>
+      <a href="/kb1">Keyboard A</a><a href="/kb2">Keyboard B</a>
+      <p>Closing thoughts.</p>
+    </main></body></html>"""
+    page = parse(html, "https://guides.example.com/best-keyboards")
+    assert _has_related_module(page.soup.find("main")) is False

@@ -106,7 +106,47 @@ def check_external_corroboration(
     counter = counter_start
 
     if search_fn is None:
-        return findings, counter
+        # The absence of off-page evidence is itself reportable. A report whose
+        # whole subject is AI citation should not let "we never looked off-site"
+        # sit only in coverage.checks_skipped, where a reader scanning findings
+        # will conclude the site is fine. Field research bears this out: two of
+        # the strongest "why was this never cited?" cases in
+        # research/findings.md are invisible to every on-page check.
+        findings.append(Finding(
+            id=Report.finding_id(counter),
+            title="Off-page corroboration was not assessed by this audit",
+            severity="info",
+            evidence=(
+                "This audit reads only the site's own pages, so nothing was "
+                "checked off this domain. Every other finding in this report "
+                "describes on-page technical health. Whether independent sources "
+                "repeat this brand's identity - which is what an assistant weighs "
+                "when deciding to cite it - is unknown here, not confirmed "
+                "healthy. Field research found this is where the answer often "
+                "lives: see research/findings.md."
+            ),
+            suggested_action=SuggestedAction(
+                summary=(
+                    "Search the brand name on a normal search engine and check "
+                    "whether any independent domain describes the brand, and "
+                    "whether the profiles declared in sameAs actually surface."
+                ),
+                priority="low",
+                details=(
+                    "This is a one-minute manual check and it is deliberately "
+                    "not automated: the marketplace ships no SERP dependency, so "
+                    "the audit stays deterministic and needs no API key or "
+                    "external service. An integrator embedding this skill in a "
+                    "host agent that already has a search tool can pass a "
+                    "search_fn to run_checks()/audit() and get the check's real "
+                    "findings instead - see references/external-corroboration.md."
+                ),
+                effort="quick-win",
+            ),
+            category="discoverability",
+            source_skill="freshness-corroboration",
+        ))
+        return findings, counter + 1
 
     brand = _brand_name(crawl_result)
     if not brand:
@@ -126,6 +166,13 @@ def check_external_corroboration(
         # hard dependency.
         return findings, counter
 
+    if not hits:
+        # Zero results is indistinguishable from a rate-limited, blocked or
+        # misconfigured provider - the shipped adapters all degrade to [] on
+        # failure. Absence of evidence is not evidence of absence, so this
+        # must not become a "nothing corroborates this brand" finding.
+        return findings, counter
+
     independent_domains = sorted({
         _registrable_domain(hit["url"])
         for hit in hits
@@ -139,8 +186,8 @@ def check_external_corroboration(
             severity="high",
             evidence=(
                 f"Query {query} against the configured search provider returned "
-                f"{len(hits)} result(s) as of {queried_at}, none on a domain "
-                f"other than {own_domain}. An assistant weighing whether "
+                f"{len(hits)} result(s) as of {queried_at}, all of them on "
+                f"{own_domain} and none on any other domain. An assistant weighing whether "
                 f"independent sources repeat this brand's claims has nothing "
                 f"to weigh it against."
             ),

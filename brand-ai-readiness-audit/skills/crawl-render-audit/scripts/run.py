@@ -72,6 +72,7 @@ def run_checks(
     globally unique in the merged report.
     """
     findings: list[Finding] = []
+    outcomes: list = []
     counter = counter_start
 
     for check in (
@@ -83,7 +84,13 @@ def run_checks(
         lambda c: check_sitemap_health(sitemap, crawl_result, fetcher, c),
         lambda c: check_js_dependent_content(crawl_result, c),
     ):
-        new_findings, counter = check(counter)
+        # Checks that also report a CheckOutcome return a 3-tuple; the rest
+        # still return (findings, counter). Accept both so adding outcome
+        # reporting to a check never breaks the dispatcher.
+        result = check(counter)
+        new_findings, counter = result[0], result[1]
+        if len(result) > 2:
+            outcomes.extend(result[2])
         findings.extend(new_findings)
 
     return findings, counter

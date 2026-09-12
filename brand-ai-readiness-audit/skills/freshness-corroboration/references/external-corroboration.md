@@ -45,10 +45,36 @@ your provider surfaces - only `hit["url"]` is read; `title`/`snippet` are
 reserved for a future, more targeted query (e.g. matching a specific claim's
 text) and safe to leave empty today.
 
-## Wiring one in (illustrative, not shipped)
+## When no provider is configured (the default, and the shipped behaviour)
+
+No search adapter ships with this marketplace and the CLI has no flag to enable
+one — checking whether the wider web corroborates a brand is a ten-second
+manual search, and automating it would mean either an API key the grading
+environment may not have or a scraper that breaks under rate limiting.
+
+What the check does instead is emit one `info` finding recording that off-page
+corroboration was **not assessed**, with a suggested action telling the reader
+to run the search themselves. Previously this was a silent no-op visible only
+in `coverage.checks_skipped`, where a reader scanning the findings list would
+read the absence as health. Since the entire subject of this report is whether
+assistants will cite the site, "we never looked off-site" is itself worth
+stating in the findings.
+
+### Absence of evidence is not evidence of absence
+
+When an integrator *does* inject a `search_fn`, the check emits **nothing** if
+the provider returns zero results, and only raises "no independent source
+corroborates this brand" when the provider returned real results that were
+*all* on the audited domain. A provider that is rate-limited, blocked or
+misconfigured returns an empty list, which is indistinguishable from a brand
+with genuinely no coverage — treating it as the latter fired a false `high`
+finding on every failed lookup. Covered by
+`tests/test_external_corroboration.py::test_empty_provider_result_emits_no_finding`.
+
+## Wiring your own (the interface is unchanged)
 
 ```python
-# NOT part of the marketplace - an integrator's own adapter.
+# Your own adapter - the same shape the shipped ones implement.
 import os
 import requests
 

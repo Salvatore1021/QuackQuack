@@ -117,6 +117,9 @@ Ten checks run in a fixed order over the shared crawl.
       has zero links inside `<main>`/`<article>` after the last paragraph —
       no related-posts, read-next, or "you might also like" module, distinct
       from check 3's total-link-count threshold.
+      A raise to `high` was tried on cohort #1 evidence (7/7 ignored vs 2/5
+      cited, p = 0.046) and **reverted** when cohort #2 failed to replicate
+      it (8/10 vs 5/9, p = 0.259). See `research/findings.md`, Finding 11.
     - **info** — same deferral as check 9, for the same reason.
 
 ## Output
@@ -129,6 +132,13 @@ See `references/confidence-notes.md` for how sure we are that fixing each of
 the checks above actually produces the claimed benefit (separate from
 severity) — several rest on established UX research, others (e.g. the chat
 widget check's own disclosed static-approximation limit) are unverified.
+
+## Field evidence
+
+Why these checks are scoped the way they are — assistants deep-link to
+articles, not storefronts — and the severity raise that was tried and reverted
+when it failed replication, are in
+[`references/field-evidence.md`](references/field-evidence.md).
 
 ## Guardrails
 

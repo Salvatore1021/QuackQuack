@@ -19,7 +19,7 @@ rubric for why the two axes are kept apart.
   fetched. Caveat, not a confidence downgrade: which real-world "AI
   assistant" fetchers actually declare a robots-recognizable user-agent and
   honor the file is a separate, evolving question — see
-  `/audit-plan/needs-verification.md`.
+  `docs/needs-verification.md`.
 - **high — `meta robots noindex`: moderate evidence.** Honoring `noindex` is
   documented, standard practice for every major search engine and the
   AI-crawler user-agents that publish a policy (e.g. GPTBot), but it is
@@ -46,7 +46,7 @@ rubric for why the two axes are kept apart.
   real-world AI-assistant fetchers actually skip JS execution (the
   population this check's severity assumes is "most of them") is an
   empirical, evolving fact this project has not measured — see
-  `/audit-plan/needs-verification.md`.
+  `docs/needs-verification.md`.
 
 ## 3. `structured_data`
 

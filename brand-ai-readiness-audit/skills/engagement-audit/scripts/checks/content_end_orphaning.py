@@ -9,6 +9,26 @@ assistant linked them to and finds only global chrome, not an on-topic next
 step, is a distinct and common on-site bounce pattern `dead_ends.py`'s
 link-count threshold cannot see.
 
+**Severity: `medium`. A raise to `high` was tried and reverted.**
+
+Cohort #1 (brand storefronts) made this look like the one check that separated
+cited from ignored sites - 7/7 ignored vs 2/5 cited, Fisher exact p = 0.046 -
+and it was raised to `high` on that basis. Cohort #2, a larger and independent
+replication on editorial publishers, did not reproduce it: 8/10 ignored vs 5/9
+cited, p = 0.259. Pooling the two gives p = 0.026, but that is carried entirely
+by the smaller first cohort, and the better-powered test is the one that failed.
+
+It was reverted rather than left raised, because the corpus's own "cited" label
+turned out to be mostly noise: across 30 assistant pairs asked the identical
+query, mean domain-level Jaccard overlap is 0.073 and half the pairs share
+**zero** domains (`research/findings.md`, Finding 11). Tuning severity to
+correlate with a label that unreliable is fitting to noise.
+
+The rubric argument for `high` is independent of the correlation and still
+arguable - a template whose long-form pages offer no on-topic next step is a
+page type failing a funnel step. It is left at `medium` until there is evidence
+that survives replication.
+
 **Runs against** whatever DOM `crawl_result.pages[url].soup` already holds -
 raw HTML by default, the Playwright-rendered DOM after a `--render` pass -
 the same contract every other engagement-audit check follows. This check
@@ -32,6 +52,8 @@ different, non-duplicate observation and is scored normally.
 """
 from __future__ import annotations
 
+import re
+
 from typing import Optional
 
 from common.link_crawler import CrawlResult
@@ -44,6 +66,67 @@ _LONGFORM_WORDS = 400
 _MIN_TEMPLATE_SAMPLE = 2
 _MAJORITY = 0.5
 _CHROME_TAGS = ("nav", "header", "footer")
+
+
+#: Vocabulary that marks a genuine "where to go next" navigation module, in a
+#: class, an id, or a heading.
+#:
+#: Deliberately narrow. An earlier, looser version matched the bare word
+#: "recommend", which fired on ``<h2>TL;DR Recommendations</h2>`` - a *content*
+#: heading on a buying guide, not a navigation module - and would have
+#: suppressed genuine dead-end findings. Each alternative below has to look like
+#: onward navigation, not like an article talking about recommendations.
+_RELATED_VOCAB = re.compile(
+    r"related"
+    r"|read[-_ ]?next|up[-_ ]?next"
+    r"|more[-_ ]?(from|articles|posts|stories|reads|like[-_ ]?this)"
+    r"|you[-_ ]?m(ay|ight)[-_ ]?(also[-_ ]?)?like"
+    r"|similar[-_ ]?(articles|posts|products|reads|content)"
+    r"|popular[-_ ]?(posts|articles|reads)"
+    r"|(keep|continue)[-_ ]?reading"
+    r"|recommended[-_ ]?(for[-_ ]?you|reading|articles|posts)",
+    re.I,
+)
+
+#: A module has to actually offer choices, not link once to a tag page.
+_MIN_RELATED_LINKS = 2
+
+
+def _has_related_module(content_root) -> bool:
+    """Whether the content root carries a recognisable related-content module.
+
+    The positional rule below ("links after the last <p>") is a proxy, and it is
+    fragile in one specific way that showed up across the field corpus: a page
+    can place its related module *before* a trailing paragraph - a date stamp, an
+    author bio, a disclaimer - and the proxy then reports zero onward links on a
+    page that plainly has them. blog.hubspot.com is the worked example: an
+    <h2>Related Articles</h2> module inside <main>, followed by a "Jul 02, 2025"
+    paragraph, giving 0 links after the last <p> on a 10,500-word article.
+
+    So before reporting a dead end, look for the module directly. Anything that
+    names itself with related-content vocabulary and carries at least
+    ``_MIN_RELATED_LINKS`` anchors counts, wherever it sits in the flow.
+    """
+    for element in content_root.find_all(True):
+        identifier = " ".join(filter(None, [
+            " ".join(element.get("class") or []), element.get("id") or "",
+        ]))
+        if identifier and _RELATED_VOCAB.search(identifier):
+            if len(element.find_all("a")) >= _MIN_RELATED_LINKS:
+                return True
+
+    for heading in content_root.find_all(re.compile(r"^h[1-6]$")):
+        if not _RELATED_VOCAB.search(heading.get_text(" ", strip=True)):
+            continue
+        following = 0
+        for sibling in heading.find_all_next():
+            if sibling is None:
+                break
+            if getattr(sibling, "name", None) == "a":
+                following += 1
+                if following >= _MIN_RELATED_LINKS:
+                    return True
+    return False
 
 
 def _post_content_links(page: ParsedPage) -> Optional[list]:
@@ -59,6 +142,10 @@ def _post_content_links(page: ParsedPage) -> Optional[list]:
     content_root = page.soup.find("main") or page.soup.find("article")
     if content_root is None:
         return None
+    if _has_related_module(content_root):
+        # An onward path exists; where it sits relative to the last paragraph is
+        # a layout detail, not a defect. Reported as "not a dead end".
+        return ["related-module"]
     paragraphs = content_root.find_all("p")
     if not paragraphs:
         return None

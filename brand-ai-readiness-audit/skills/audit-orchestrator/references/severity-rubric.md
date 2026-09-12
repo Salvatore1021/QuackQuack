@@ -157,7 +157,7 @@ labeled in `skills/audit-orchestrator/references/recommendation-confidence.md`:
   sitemaps, whether a static HTML scan actually predicts a widget's runtime
   session behavior) that cannot be honestly sorted into the three tiers
   above without guessing. Every `UNVERIFIED` item across the marketplace is
-  also listed in `/audit-plan/needs-verification.md` for a human to check
+  also listed in `docs/needs-verification.md` for a human to check
   directly against a live target.
 
 **This label does not change severity, and it does not remove or soften any

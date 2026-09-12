@@ -42,6 +42,7 @@ else:
 # ad-hoc namespace so their local ``checks`` packages do not collide.
 import importlib.util
 import types
+from dataclasses import replace
 
 _SKILLS = ("crawl-render-audit", "freshness-corroboration", "engagement-audit")
 
@@ -95,11 +96,13 @@ def _load_skill_run(skill_id: str):
 
 
 from common.budget import Budget, DEFAULT_TOTAL_SECONDS
-from common.fetch import Fetcher
+from common.citation_relevance import all_urls_transactional
+from common.fetch import BROWSER_PROBE_USER_AGENT, Fetcher, looks_like_bot_challenge
 from common.js_renderer import PlaywrightMissing, render_pages
 from common.link_crawler import Crawler
 from common.render_gap import render_gapped_templates
-from common.schema import Coverage, Finding, Report, SkippedCheck, SuggestedAction
+from common.schema import (SEVERITY_TO_PRIORITY, Coverage, Finding, Report,
+                           SkippedCheck, SuggestedAction)
 from common.sitemap import fetch_sitemaps
 
 
@@ -153,6 +156,50 @@ def normalize_seed(url: str) -> str:
     if "://" in stripped:
         raise ValueError(f"unsupported URL scheme in {stripped!r}; use http:// or https://")
     return "https://" + stripped
+
+
+_DEMOTE_ONE_TIER = {"critical": "high", "high": "medium", "medium": "low", "low": "low"}
+
+
+def _apply_citation_relevance(findings: list[Finding]) -> list[Finding]:
+    """De-emphasise findings confined to templates no assistant can cite.
+
+    The severity rubric ranks by blast radius, which is the right axis for site
+    health and the wrong one for citability: the matched cohort scored a render
+    gap on ``/cart`` as `high`, above an article-template dead end at `medium`.
+    Both are real; only one can affect whether the brand is cited.
+
+    One tier, never suppressed, and only when *every* affected URL is
+    post-decision - see common/citation_relevance.py. `info` is left alone
+    because it is already the bottom of the scale and carries no priority.
+    """
+    adjusted: list[Finding] = []
+    for finding in findings:
+        if (finding.severity == "info"
+                or not all_urls_transactional(finding.affected_urls)):
+            adjusted.append(finding)
+            continue
+        new_severity = _DEMOTE_ONE_TIER[finding.severity]
+        if new_severity == finding.severity:
+            adjusted.append(finding)
+            continue
+        note = (
+            f" Severity reduced from {finding.severity} to {new_severity}: every "
+            f"affected URL is a post-decision page (cart, checkout, account, "
+            f"search or similar) that assistants do not cite, so this cannot "
+            f"affect the brand's citability. It remains a real defect for "
+            f"on-site visitors."
+        )
+        adjusted.append(replace(
+            finding,
+            severity=new_severity,
+            evidence=finding.evidence + note,
+            suggested_action=replace(
+                finding.suggested_action,
+                priority=SEVERITY_TO_PRIORITY[new_severity],
+            ),
+        ))
+    return adjusted
 
 
 def _dedupe_findings(findings: list[Finding]) -> list[Finding]:
@@ -247,7 +294,7 @@ def audit(
         for check_name, reason in getattr(module, "CHECKS_SKIPPED", ()):
             checks_skipped.append(SkippedCheck(check=check_name, reason=reason))
 
-    merged = _renumber(_dedupe_findings(all_findings))
+    merged = _renumber(_apply_citation_relevance(_dedupe_findings(all_findings)))
     recommendations = generate_recommendations(crawl_result, sitemap, merged)
 
     coverage = Coverage(
@@ -274,6 +321,24 @@ def audit(
         proactive_recommendations=recommendations,
         coverage=coverage,
     )
+
+
+def _served_a_bot_challenge(fetcher: Fetcher, url: str) -> bool:
+    """Whether the origin answers with an interstitial bot challenge.
+
+    Checked before the generic network-refusal branch because the diagnosis and
+    the fix are completely different: a challenge page means the content exists
+    and is reachable by humans, while every non-JS crawler - including several
+    assistant crawlers - receives the challenge instead. Reporting that as
+    "unreachable" would send the operator looking for an outage that is not
+    there.
+    """
+    for candidate_ua in (BROWSER_PROBE_USER_AGENT, fetcher.user_agent):
+        result = fetcher.get(url, allow_non_html=True, count_as_page=False,
+                             user_agent=candidate_ua)
+        if result is not None and looks_like_bot_challenge(result.body or ""):
+            return True
+    return False
 
 
 def _unreachable_report(url: str, crawl_result, fetcher: Fetcher, budget: Budget) -> Report:
@@ -308,16 +373,78 @@ def _unreachable_report(url: str, crawl_result, fetcher: Fetcher, budget: Budget
         cause = f"the seed URL and every discovered link failed to fetch: {errors_snippet}"
         title = "Audit could not run: seed URL is unreachable"
 
+        # robots.txt permitted the crawl and the fetch still failed, so ask the
+        # one question that separates "this site is down" from "this site
+        # refuses us specifically": does a browser User-Agent get through?
+        # Measured in the field on bajajfinserv.in and forestessentialsindia.com,
+        # both of which serve browsers 200 and this crawler 403 with a
+        # robots.txt that blocks nothing - see research/findings.md.
+        browser_status = fetcher.probe_status(
+            url, user_agent=BROWSER_PROBE_USER_AGENT
+        )
+        if browser_status is not None and 200 <= browser_status < 300:
+            cause = (
+                f"the seed URL refused this crawler, but the same URL returned "
+                f"HTTP {browser_status} to a mainstream desktop browser "
+                f"User-Agent. robots.txt permits the crawl, so the block is an "
+                f"edge/WAF or bot-protection rule, not a stated policy"
+            )
+            title = "Audit could not run: server refuses automated clients while serving browsers"
+        elif _served_a_bot_challenge(fetcher, url):
+            cause = (
+                "the origin served an interstitial bot-protection challenge "
+                "(a 'checking your browser' / 'just a moment' page) instead of "
+                "the content, to every request this audit made. The page exists "
+                "and human visitors reach it after the challenge clears, but it "
+                "is returned to any client that cannot execute JavaScript and "
+                "solve the challenge - which includes this crawler and the "
+                "non-rendering crawlers several assistants use"
+            )
+            title = "Audit could not run: origin serves a bot-protection challenge instead of content"
+        elif browser_status is not None and browser_status in (401, 403, 429):
+            # A browser User-Agent is refused too, so the block is not
+            # user-agent based - it is almost always the requesting network or
+            # IP range. That is a fact about *this audit run*, not about the
+            # site: dogfoodadvisor.com answers 403 to every client from this
+            # host while being reachable for ordinary visitors and for the
+            # assistants that cite it. The finding must not claim the site is
+            # broken for crawlers generally.
+            cause = (
+                f"every request from this audit was refused with HTTP "
+                f"{browser_status}, including one sent with a mainstream "
+                f"desktop browser User-Agent. Because the refusal does not "
+                f"depend on the client's identity, it is characteristic of an "
+                f"IP- or network-level block (a WAF rule, a datacentre-range "
+                f"deny, or rate limiting) rather than a property of the site. "
+                f"The site may well be reachable for ordinary visitors and for "
+                f"assistant crawlers on other networks - this audit cannot tell"
+            )
+            title = "Audit could not run: this network was refused by the origin"
+
     finding = Finding(
         id=Report.finding_id(1),
         title=title,
         severity="critical",
         evidence=(
-            f"The crawl fetched 0 pages from {url}. Cause: {cause}. No downstream "
-            f"detector could run, so this report contains only this failure."
+            f"The crawl parsed 0 usable pages from {url} "
+            f"({budget.pages_fetched} page request(s) were attempted and none "
+            f"returned usable HTML). Cause: {cause}. No downstream detector "
+            f"could run, so this report contains only this failure."
         ),
         suggested_action=SuggestedAction(
             summary=(
+                "Allow well-behaved automated clients through the WAF or "
+                "bot-protection rule covering public pages; robots.txt already "
+                "permits them."
+                if "refuses automated clients" in title else
+                "Allowlist verified assistant crawlers in the bot-protection "
+                "rule, or lower it from an interactive challenge to a passive "
+                "check on public content pages."
+                if "bot-protection challenge" in title else
+                "Re-run this audit from a different network before treating the "
+                "site as unreachable; if the block is deliberate, confirm it "
+                "does not also exclude assistant crawlers you want citations from."
+                if "this network was refused" in title else
                 "Verify the URL is correct and publicly reachable, then check "
                 "robots.txt does not disallow the site's public pages."
             ),

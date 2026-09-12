@@ -62,14 +62,22 @@ in that case).
 7. **Deduplicate** on `(source_skill, title)` — two skills coincidentally
    emitting the same finding title are collapsed to one; two per-template
    findings from the same skill are kept because their `affected_urls` differ.
-8. **Renumber** finding ids `F-001..F-NNN` in the merged, sorted order so the
+8. **Apply citation-relevance weighting** (`common.citation_relevance`) — a
+   finding whose affected URLs are *all* post-decision templates (cart,
+   checkout, account, login, wishlist, internal search, order tracking) is
+   de-emphasised by one severity tier, with the reason appended to its
+   evidence. The rubric ranks by blast radius, which is right for site health
+   and inverted for citability: the field corpus scored a render gap on
+   `/cart` above an article-template dead end. Nothing is suppressed;
+   site-wide, unattributed and mixed-URL findings are never touched.
+9. **Renumber** finding ids `F-001..F-NNN` in the merged, sorted order so the
    output is deterministic across runs.
-9. **Generate proactive recommendations** (`common.recommendations.generate`) —
+10. **Generate proactive recommendations** (`common.recommendations.generate`) —
    contextual improvements that fire only when the site is already healthy
    enough for the recommendation to be meaningful (e.g. suggest `AggregateRating`
    only when `Product` JSON-LD already exists; suggest `hreflang` only for
    English-only SSR sites).
-10. **Emit** the `Report`: `site`, `audited_at`, summary counts derived from
+11. **Emit** the `Report`: `site`, `audited_at`, summary counts derived from
     the arrays, sorted findings, sorted recommendations, coverage block listing
     every check that ran or was skipped.
 
@@ -121,7 +129,21 @@ JSON Schema. Severity is not the same axis as confidence: see
 section, each detector skill's own `references/confidence-notes.md`, and
 `references/recommendation-confidence.md` for the five proactive
 recommendations — every `UNVERIFIED` item across all of these is also listed
-in `/audit-plan/needs-verification.md`.
+in `docs/needs-verification.md`.
+
+## Scope: what this audit does and does not model
+
+Citation is a five-stage funnel (crawlable → indexed → retrieved → selected →
+cited). This marketplace observes the stages a crawler can observe: stage 1
+thoroughly, stage 4 partially, stages 2 and 3 not at all. **No finding in this
+report predicts citation, and a clean report is not a promise of one.**
+
+Field research measured *why*: across 30 assistant pairs asked the identical
+query, mean citation overlap is 0.073 and half the pairs share no domains at
+all. Whether a site is cited is mostly a property of the retrieval run, not the
+site. Full reasoning, the calibration reference class, and the worked
+counter-example in
+[`references/scope-and-calibration.md`](references/scope-and-calibration.md).
 
 ## Guardrails
 

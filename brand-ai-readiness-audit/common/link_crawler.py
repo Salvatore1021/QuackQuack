@@ -36,6 +36,7 @@ from .fetch import Fetcher, looks_like_page, origin_of
 from .parse_html import ParsedPage, parse
 
 __all__ = [
+    "same_site",
     "normalize_url",
     "derive_templates",
     "sample_evenly",
@@ -96,6 +97,44 @@ def _should_collapse(children: Iterable[str], depth: int, threshold: int, root_t
         return True
     identifiers = sum(1 for name in names if _identifier_like(name))
     return identifiers / count >= _IDENTIFIER_RATIO
+
+
+#: How many internal links a single page may contribute to the breadth-first
+#: frontier.
+#:
+#: Without a cap the walk never descends. A homepage links to 100+ pages, the
+#: queue fills entirely with depth-1 URLs, and ``nav_cap`` is exhausted before a
+#: single depth-2 URL is dequeued - measured across every audited site, the
+#: depth distribution was always {-1, 0, 1}. That silently made two checks
+#: impossible to trigger: ``navigation_depth`` (needs depth >= 3) and
+#: ``visible_wayfinding`` (needs depth >= 2) never fired once across 47 reports.
+#:
+#: Bounding fan-out makes the walk do the job its docstring claims - *map
+#: navigation depth* - rather than enumerate the homepage's link list. Template
+#: breadth is not lost: that is ``_fill_templates``' job, driven by the sitemap.
+#:
+#: The value is set so the walk reaches depth 3 inside the default nav budget:
+#: with ``nav_cap`` = 10 a fan-out of 2 yields 1 + 2 + 4 + 3 pages at depths
+#: 0-3, which is the shallowest setting that lets ``navigation_depth`` fire at
+#: all. A fan-out of 3 exhausts the cap at depth 2.
+_MAX_FRONTIER_LINKS_PER_PAGE = 2
+
+def same_site(a: str, b: str) -> bool:
+    """Whether two URLs belong to the same site, ignoring a leading ``www.``.
+
+    ``origin_of`` compares host strings exactly, which silently splits a site in
+    two whenever the apex redirects to ``www`` (or the reverse) - an extremely
+    common configuration. Observed on khoj.city: the seed ``https://khoj.city``
+    301s to ``https://www.khoj.city``, its sitemap declares 1,050 ``www`` URLs,
+    and an exact-origin filter discarded **every one of them** plus every
+    internal link, leaving a 6-page audit of a 1,050-page site that reported no
+    coverage limitation at all.
+    """
+    def key(url: str) -> str:
+        origin = origin_of(url)
+        scheme, _, host = origin.partition("://")
+        return scheme + "://" + host.removeprefix("www.")
+    return key(a) == key(b)
 
 
 def normalize_url(url: str, base: Optional[str] = None) -> str:
@@ -292,9 +331,24 @@ class Crawler:
         """
         seed_norm = normalize_url(seed)
         origin = origin_of(seed_norm)
+
+        # Adopt the post-redirect host as the crawl origin. A seed of
+        # ``example.com`` that 301s to ``www.example.com`` must crawl the site it
+        # actually landed on, or the sitemap and the whole link graph read as
+        # off-site. Costs one request, which _breadth_first would spend anyway.
+        probe = self.fetcher.get(seed_norm, count_as_page=False)
+        if probe is not None and probe.final_url and not same_site(probe.final_url, seed_norm):
+            seed_norm = normalize_url(probe.final_url)
+            origin = origin_of(seed_norm)
+        elif probe is not None and probe.final_url and origin_of(normalize_url(probe.final_url)) != origin:
+            # Same site, different host spelling (apex <-> www). Follow the
+            # canonical one the server chose.
+            seed_norm = normalize_url(probe.final_url)
+            origin = origin_of(seed_norm)
+
         result = CrawlResult(seed=seed_norm)
 
-        known = {normalize_url(u) for u in sitemap_urls if origin_of(normalize_url(u)) == origin}
+        known = {normalize_url(u) for u in sitemap_urls if same_site(normalize_url(u), seed_norm)}
         known.add(seed_norm)
 
         nav_cap = max(1, int(self.budget.max_pages * nav_share))
@@ -333,12 +387,16 @@ class Crawler:
             if depth >= self.budget.max_depth:
                 continue
 
+            enqueued = 0
             for link in page.internal_links:
+                if enqueued >= _MAX_FRONTIER_LINKS_PER_PAGE:
+                    break
                 target = normalize_url(link.href)
-                if target in seen or origin_of(target) != origin or not looks_like_page(target):
+                if target in seen or not same_site(target, origin) or not looks_like_page(target):
                     continue
                 seen.add(target)
                 queue.append((target, depth + 1))
+                enqueued += 1
 
     # -- phase 2 ------------------------------------------------------------
 

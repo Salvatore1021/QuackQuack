@@ -19,14 +19,29 @@ from common.sitemap import SitemapResult
 from common.structured_data import extract as extract_structured_data
 
 
+#: Severities that count as "there is a real defect here" when gating a
+#: recommendation. `low` and `info` deliberately do not.
+_GATING_SEVERITIES = frozenset({"critical", "high", "medium"})
+
+
 def _has_finding_starting(findings: list[Finding], *prefixes: str) -> bool:
-    """Whether any finding title starts with one of the given prefixes.
+    """Whether any *material* finding title starts with one of the prefixes.
 
     Used to gate a recommendation on the absence of the related defect. Prefix
     matching is intentional: finding titles carry template names or counts, so
     equality would miss all real cases.
+
+    Findings at `low` or `info` are ignored. Without that, a render gap on
+    ``/cart`` - which `common.citation_relevance` has already de-emphasised to
+    `low` precisely because no assistant will ever cite a shopping cart -
+    suppressed the site-wide `/llms.txt` and `hreflang` recommendations.
+    Observed on khoj.city: 11 findings and **zero** recommendations, because two
+    of the eleven were `low`-severity gaps on ``/cart`` and ``/search``. A
+    post-decision template must not veto advice about the whole site.
     """
     for finding in findings:
+        if finding.severity not in _GATING_SEVERITIES:
+            continue
         for prefix in prefixes:
             if finding.title.startswith(prefix):
                 return True
@@ -63,8 +78,12 @@ def generate(
                                           "No Organization or LocalBusiness")
     structured_defect = _has_finding_starting(findings, "Site declares no machine-readable",
                                               "Pages ship invalid JSON-LD")
-    render_defect = _has_finding_starting(findings, "Site-wide render gap",
-                                          "Render gap on template")
+    # Only a *site-wide* shell should veto site-wide advice. A render gap on one
+    # template is a real defect and is reported as such, but it does not make
+    # "publish an llms.txt" or "declare hreflang" bad advice for the rest of the
+    # site. Conflating the two left khoj.city with 11 findings and zero
+    # recommendations - a report that diagnoses without advising.
+    render_defect = _has_finding_starting(findings, "Site-wide render gap")
 
     # -- 1) AggregateRating on Product markup ---------------------------------
     if has_product and "AggregateRating" not in all_types and "Review" not in all_types:

@@ -71,7 +71,14 @@ def check_orientation(
     titles: dict[str, list[str]] = {}
     for page in crawl_result.pages.values():
         if page.title:
-            titles.setdefault(page.title, []).append(page.url)
+            # Deduplicate on the page's own URL. ``crawl_result.pages`` is keyed
+            # by normalised URL while ``page.url`` is the post-redirect URL, so
+            # two keys (``https://x.com`` and ``https://x.com/``) can collapse to
+            # one real page - which previously reported "reused across 2 pages"
+            # listing the *same* URL twice. A page is not a duplicate of itself.
+            urls = titles.setdefault(page.title, [])
+            if page.url not in urls:
+                urls.append(page.url)
     duplicate_groups = {t: urls for t, urls in titles.items() if len(urls) > 1}
     if duplicate_groups:
         offending_urls = sorted(u for urls in duplicate_groups.values() for u in urls)

@@ -1,0 +1,15 @@
+# Local editor / assistant configuration - machine-specific, not part of the project
+.claude/
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Generated audit reports - regenerate with skills/audit-orchestrator/scripts/run.py
+brand-ai-readiness-audit/out/
+
+# Build artefact - regenerate before submitting
+brand-ai-readiness-audit-submission.zip
