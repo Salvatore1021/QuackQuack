@@ -26,6 +26,8 @@ not the same byte-for-byte determinism the rest of the report guarantees.
 """
 from __future__ import annotations
 
+import re
+
 from datetime import datetime, timezone
 from typing import Callable, Optional, TypedDict
 from urllib.parse import urlparse
@@ -34,7 +36,8 @@ from common.link_crawler import CrawlResult
 from common.schema import Finding, Report, SuggestedAction
 from common.structured_data import extract as extract_structured_data
 
-__all__ = ["SearchHit", "SearchFn", "check_external_corroboration"]
+__all__ = ["SearchHit", "SearchFn", "check_external_corroboration",
+           "check_sameas_profiles"]
 
 _ENTITY_TYPES = ("Organization", "LocalBusiness", "Corporation", "Store",
                   "OnlineStore", "Restaurant")
@@ -84,6 +87,18 @@ def _brand_name(crawl_result: CrawlResult) -> Optional[str]:
     if seed_page is not None and seed_page.title:
         return seed_page.title.strip()
     return None
+
+
+def _same_as_urls(crawl_result: CrawlResult) -> set[str]:
+    """Every sameAs URL declared by an entity node, as written."""
+    urls: set[str] = set()
+    for node in _entity_nodes(crawl_result):
+        raw = node.get("sameAs")
+        values = raw if isinstance(raw, list) else [raw] if isinstance(raw, str) else []
+        for value in values:
+            if isinstance(value, str) and value.strip().startswith(("http://", "https://")):
+                urls.add(value.strip())
+    return urls
 
 
 def _same_as_domains(crawl_result: CrawlResult) -> set[str]:
@@ -239,6 +254,130 @@ def check_external_corroboration(
             ),
             category="discoverability",
             source_skill="freshness-corroboration",
+        ))
+        counter += 1
+
+    return findings, counter
+
+#: How many declared sameAs profiles to verify. Each costs one GET, so the cap
+#: keeps the whole-audit budget predictable on a site that declares a dozen.
+_MAX_SAMEAS_CHECKED = 5
+
+
+def _brand_tokens(brand: str) -> set[str]:
+    """Distinctive lowercase tokens from a brand name, for a mention test."""
+    stop = {"the", "and", "inc", "ltd", "llc", "pvt", "private", "limited",
+            "company", "co", "corp", "corporation", "group", "store", "shop",
+            "online", "official", "india"}
+    return {t for t in re.split(r"[^a-z0-9]+", brand.lower())
+            if len(t) > 2 and t not in stop}
+
+
+def check_sameas_profiles(
+    crawl_result: CrawlResult,
+    fetcher,
+    counter_start: int = 1,
+) -> tuple[list[Finding], int]:
+    """Verify that the external profiles a site declares actually exist and are
+    about this brand.
+
+    This is the part of the appendix's "agreement across the web" that **can**
+    be checked without a search provider. The site names its own corroborating
+    sources in ``Organization.sameAs``; every one is a URL, so each can simply
+    be fetched. A ``sameAs`` pointing at a dead page, or at a profile that never
+    mentions the brand, is a broken identity anchor - and it fails silently,
+    because nothing on the site itself looks wrong.
+
+    Deterministic in the sense that matters: the URLs checked come from the
+    site's own markup, not from a ranker, so two runs check the same things.
+    Robots-gated and budget-charged like every other request.
+    """
+    findings: list[Finding] = []
+    counter = counter_start
+
+    brand = _brand_name(crawl_result)
+    declared = sorted(_same_as_urls(crawl_result))
+    if not brand or not declared:
+        return findings, counter
+
+    tokens = _brand_tokens(brand)
+    dead: list[tuple[str, str]] = []
+    unrelated: list[str] = []
+
+    for url in declared[:_MAX_SAMEAS_CHECKED]:
+        result = fetcher.get(url, allow_non_html=True, count_as_page=False)
+        if result is None:
+            continue                      # robots-disallowed or out of budget
+        if not result.ok or result.status >= 400:
+            dead.append((url, f"HTTP {result.status}" if result.status else "unreachable"))
+            continue
+        body = (result.body or "").lower()
+        if tokens and not any(t in body for t in tokens):
+            unrelated.append(url)
+
+    if dead:
+        listed = ", ".join(f"{u} ({why})" for u, why in dead[:5])
+        findings.append(Finding(
+            id=Report.finding_id(counter),
+            title="Declared sameAs profile does not resolve",
+            severity="medium",
+            evidence=(
+                f"{len(dead)} of the {min(len(declared), _MAX_SAMEAS_CHECKED)} "
+                f"sameAs URL(s) checked did not return a usable page: {listed}. "
+                f"These are the external profiles the site itself nominates as "
+                f"corroboration for its identity, so a dead one removes the "
+                f"cross-reference an assistant would use to confirm the brand "
+                f"is who it says it is - and it fails silently, because nothing "
+                f"on the site looks wrong."
+            ),
+            suggested_action=SuggestedAction(
+                summary=("Correct or remove the dead sameAs URLs, and point them "
+                         "at profiles that currently resolve."),
+                priority="medium",
+                details=(
+                    "Check each sameAs target in a browser. A moved LinkedIn "
+                    "company page, a renamed social handle or a retired "
+                    "Crunchbase entry all leave a URL that 404s. Replace it with "
+                    "the live profile rather than deleting the property - the "
+                    "cross-reference is what makes the identity claim checkable."
+                ),
+                effort="quick-win",
+            ),
+            category="discoverability",
+            source_skill="freshness-corroboration",
+            affected_urls=tuple(u for u, _ in dead[:10]),
+        ))
+        counter += 1
+
+    if unrelated:
+        findings.append(Finding(
+            id=Report.finding_id(counter),
+            title="Declared sameAs profile never mentions the brand",
+            severity="low",
+            evidence=(
+                f"{len(unrelated)} sameAs URL(s) resolve but contain no "
+                f"occurrence of any distinctive token from the declared brand "
+                f"name {brand!r}: {', '.join(unrelated[:5])}. The profile may "
+                f"belong to a different entity, or the page may render its "
+                f"content client-side. Worth confirming by hand before acting."
+            ),
+            suggested_action=SuggestedAction(
+                summary=("Confirm each of these sameAs targets is really this "
+                         "brand's profile, and replace any that are not."),
+                priority="low",
+                details=(
+                    "A sameAs pointing at the wrong entity is worse than no "
+                    "sameAs: it actively asserts a link to something that is not "
+                    "this brand, which is exactly the mistaken-identity failure "
+                    "sameAs exists to prevent. Note this check reads raw HTML, so "
+                    "a profile that renders its name via JavaScript can trip it "
+                    "without being wrong - hence the low severity."
+                ),
+                effort="quick-win",
+            ),
+            category="discoverability",
+            source_skill="freshness-corroboration",
+            affected_urls=tuple(unrelated[:10]),
         ))
         counter += 1
 

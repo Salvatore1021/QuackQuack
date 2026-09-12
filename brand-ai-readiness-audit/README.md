@@ -40,14 +40,27 @@ drives citation" (which turned out to be an artefact of how the corpus was
 built). Each refutation prevented a check that would have produced false
 positives on unseen sites. That is stated in §4.3 rather than buried.
 
-**3. It knows the limit of its own evidence — and says so in the report.**
+**3. It found mechanical causes of non-citation that nothing else detects.**
+Screening all 266 domains in the corpus: **3 of 65** ignored domains block every
+citation-critical crawler by name in robots.txt — amazon.in, nytimes.com,
+reddit.com — against **0 of 150** cited ones. Zero false positives across the
+entire cited population. Six domains serve browsers `200` and an honest crawler
+`403`. And the profiles a site nominates as proof of its own identity (`Organization.sameAs`) are **fetched and verified** — a dead LinkedIn URL breaks the cross-reference an assistant would use, and fails silently because nothing on the site looks wrong. One site cited by two assistants serves every non-JS client a Cloudflare
+challenge instead of its content. A major pet-food brand runs five product
+templates with no `Product` markup at all. These are real, fixable, and
+invisible to a site owner reading their own pages in a browser.
+
+**4. It knows the limit of its own evidence — and says so in the report.**
 Measured: across 30 assistant pairs asked the *identical* query, mean citation
 overlap is **0.073**, and **89%** of citations came from exactly one assistant.
-So no severity here is tuned to correlate with citation, and the entrypoint's
-`SKILL.md` states plainly that no finding predicts it. A tool that claimed
-otherwise would be fitting to a label that disagrees with itself half the time.
+Citation is therefore substantially a property of the retrieval run, not the
+site. That does **not** make the findings above less real — a robots block is a
+robots block. It means this tool reports *verified barriers*, and declines to
+sell a citation-probability score it cannot support. No severity here is tuned
+to correlate with the cited/ignored label, because that label disagrees with
+itself half the time.
 
-**4. Most of the engineering effort went into false positives, not features.**
+**5. Most of the engineering effort went into false positives, not features.**
 Six defects were found by auditing the tool's *own* 47 reports — checks firing
 on 100% of sites, checks that could never fire at all, and a crawler silently
 reading 6 pages of a 1,050-page site. Details in §4.5. The rubric asks for
@@ -96,7 +109,7 @@ brand-ai-readiness-audit/          <- zip this
 │   └── engagement-audit/          on-site engagement after an assistant lands a visitor
 ├── research/                      the field research, raw data and synthesis
 ├── docs/                          Appendix A-F coverage map, unverified claims, design notes
-└── tests/                         70 unit tests + a 49-check verification suite
+└── tests/                         99 tests + a 49-check verification suite
 ```
 
 ### The four skills and why the work is split this way
@@ -109,10 +122,10 @@ skill tells you immediately which stage failed.
 |---|---|---|
 | **`audit-orchestrator`** ★ | one shared crawl, dispatch, merge, severity weighting, final report | — |
 | **`crawl-render-audit`** | **reach** and **read** — can a machine fetch the page and see its content? | 7 |
-| **`freshness-corroboration`** | **trust** — is the content current, is the entity unambiguous, does anything off-site corroborate it? | 4 |
+| **`freshness-corroboration`** | **trust** — is the content current, is the entity unambiguous, does anything off-site corroborate it? | 5 |
 | **`engagement-audit`** | **stay** — a visitor deep-linked mid-journey, do they have orientation and a next step? | 10 |
 
-**21 checks in total.** Full per-check severity criteria are in each skill's
+**23 checks in total.** Full per-check severity criteria are in each skill's
 `SKILL.md`; the evidence behind them is in each skill's
 `references/field-evidence.md`.
 
@@ -216,6 +229,25 @@ python skills/audit-orchestrator/scripts/run.py <url> [flags]
 | `--out PATH` | *(stdout)* | write the report JSON to a file; parent dirs created |
 | `--render` | *(off)* | re-fetch every page with headless Playwright so JS-assembled content becomes visible; enables the `js_dependent_content` check. Needs `pip install playwright && python -m playwright install chromium` |
 
+**`--render` (optional, JS-heavy sites).** By default the audit reasons about
+what a *non-executing* crawler sees — the right default, because that is what
+most assistant crawlers are. `--render` adds a Playwright pass.
+
+**It is strictly additive.** The detectors run over the raw HTML first and those
+findings are always kept; rendering may only contribute what raw could not find.
+That ordering is deliberate: an earlier version replaced the DOM before the
+checks ran, which *deleted* two `high` render gaps and five other real findings
+on rtings.com — making the report rosier on exactly the site with the worst
+non-JS discoverability.
+
+Measured on rtings.com (Google rank 1, cited by Claude): **165 → 3,828 visible
+words (23.2×)**, turning a `medium` "template looks thin" into a `high`
+*"7/8 pages arrive as near-empty shells to a non-executing crawler"*. Report goes
+16 → 18 findings, none lost. Costs ~55s vs ~17s.
+
+Most sites are **not** shells — linear.app, notion.com, supertails and kakolis
+all measured 1.0–1.1×. The flag earns its place on the minority that are.
+
 ```bash
 # print to stdout (bare hostname auto-normalised)
 python skills/audit-orchestrator/scripts/run.py hellobonsai.com
@@ -235,7 +267,7 @@ robots-blocked still exits `0` and emits a report containing one honest
 **Tests:**
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest tests/ -q              # 70 unit + false-positive tests
+python -m pytest tests/ -q              # 99 unit + false-positive tests
 python tests/verification/run_checks.py # 49 checks, no external network
 ```
 
@@ -292,166 +324,79 @@ Three additions worth calling out:
 
 ---
 
-## 4. Field research — every process, and what it produced
+## 4. Field research
 
-The brief asks solvers to *learn from the wild*: find sites assistants cite
-well versus ones they ignore, and work out what makes the difference. This is
-the complete account of how that was done, including the hypotheses that were
-**tested and refuted**. Raw data is in `research/`; the synthesis is
-[`research/findings.md`](research/findings.md), which is the single best entry
-point.
+The brief asks solvers to *learn from the wild*. All raw data is in
+`research/`; the full write-up is
+**[`research/findings.md`](research/findings.md) — 14 findings, read that first.**
+This is the summary.
 
-### 4.1 The nine processes
+### The nine processes
 
-| # | process | method | artefact |
-|---|---|---|---|
-| 1 | **Tier A — citation vs ranking** | 10 commercial queries put to ChatGPT Search, Perplexity, Claude, Gemini, Copilot; every cited URL recorded against that query's Google top 10 | `tier_a_log.csv` (30 rows) |
-| 2 | **Tier B — fact retrieval** | ask each assistant one specific verifiable fact (price, trial length, warranty, kcal); compare against ground truth fetched from the page | `tier_b_log.csv` (21 rows) |
-| 3 | **Tier C — entity collision** | unconstrained "what is X?" for a coined name, a dictionary word, and a one-letter neighbour of another company | `tier_c_log.csv` (9 rows) |
-| 4 | **Tier D — assistant self-report** | ask assistants *why* they did not cite a specific page, then independently test every mechanical claim they make | `tier_d_log.csv` (8 claims) |
-| 5 | **Calibration corpus** | capture HTML through the *same* `Fetcher` the audit uses, labelled `cited` / `ignored` / `fixture` | `capture_research_corpus.py` → `measurements.csv`, `tests/fixtures/` |
-| 6 | **Access-layer prevalence screen** | robots AI-crawler directives + UA-conditional serving across **all 266** Tier A domains | `screen_access_layer.py` → `access_screen.csv` |
-| 7 | **Matched cohorts** | two controlled cited-vs-ignored runs holding site *type* constant | `research/runners/*.sh` |
-| 8 | **False-positive sweep** | mine the firing rate of every check across 47 generated reports | Findings 12, 14 |
-| 9 | **Blind prediction tests** | two cited/ignored pairs audited without knowing the label, prediction registered first | Finding 13 |
-
-`tier_a_log.csv` is generated by `build_tier_a_log.py`, which **derives** the
-`ignored` column rather than storing it by hand, so the overlap statistics
-cannot drift away from the raw capture.
-
-### 4.2 Key findings that shaped the checks
-
-**Ranking and citation are nearly disjoint.** Across 336 Google-ranked URLs the
-assistants cited 27 — **8.0%** (ecommerce 4.5%, appliances 8.9%, SaaS 13.3%).
-A brand can hold page-one rankings and be absent from assistant answers. This
-is why the project exists and why it is not an SEO audit.
-
-**A cited fact has to exist as literal rendered text.** Every one of Gemini's
-citations for one query was a `#:~:text=` scroll-to-text fragment anchored to an
-exact visible string, including a price. A fact that lives only in `Offer.price`
-JSON-LD or inside an image cannot be anchored that way. → drives
-`fact_explicitness`'s phantom-fact rule.
-
-**`text_to_code_ratio` alone is not diagnostic for render-gap.** The
-SSR-with-heavy-JS band (Shopify, Next.js, Nuxt, Angular) overlaps the true-shell
-band, so `render_gap` requires `word_count` to fire alongside the ratio. On the
-current corpus this produces zero critical findings on 11/11 ignored pages and
-10/11 cited pages.
-
-**Entity collision comes from name proximity, not common words.** "What is
-Bonsai?" resolved cleanly to the SaaS for 3/3 assistants despite colliding with
-a dictionary word. Asked about **Wiz**, ChatGPT Search assumed a typo and
-answered entirely about **Wix** — wholesale identity substitution. → supports
-`entity_identity`'s `Organization` + `sameAs` rules.
-
-**Some sites are uncited because robots.txt says so.** Screening all 266
-domains: **3 of 65** ignored domains block every citation-critical crawler
-(amazon.in, nytimes.com, reddit.com) against **0 of 150** cited domains. A clean
-separation → scored `critical`. But blocking *some* AI crawler occurs on
-**20.7% of cited** domains versus 18.5% of ignored — it demonstrably does not
-prevent citation → scored `low`. → `ai_crawler_block`, three tiers.
-
-**robots.txt policy is not what the server actually serves.** Six domains
-return 200 to a browser and 401/403/429 to an honest non-browser client, one of
-them with a robots.txt that blocks nothing. → `bot_hostile_edge`.
-
-### 4.3 What was refuted — recorded, not buried
-
-These mattered as much as the positives, because each one prevented a check
-that would have generated false positives on unseen sites.
-
-- **Content density.** Cited pages showed 4.2× the text-to-code ratio at
-  identical word counts — but the cited class was enterprise-weighted and the
-  ignored class was small D2C. A matched cohort shrank the gap from 2.40× to
-  **1.34×** (p = 0.147, not significant). The 4.2× figure is partly measuring
-  engineering budget. **No threshold was tuned to it.**
-- **First-party self-promotion.** ChatGPT explained that it down-weights a brand
-  blog crowning its own product. The cited control does it harder —
-  greensoul.online names its own chair "Best Overall 🏆" and was cited twice.
-  Refuted in both its crude and refined forms.
-- **Content-end orphaning as a citation signal.** Cohort #1 gave 7/7 ignored vs
-  2/5 cited (p = 0.046) and the check was raised to `high`. Cohort #2, larger
-  and in a different stratum, gave 8/10 vs 5/9 (p = 0.259). **The raise was
-  reverted.**
-
-### 4.4 The finding that bounds everything
-
-**"Cited" is mostly not a property of the website.** Across 30 assistant pairs
-asked the *identical* query:
-
-- mean domain-level citation overlap: **0.073**
-- assistant pairs sharing **zero** domains: **15 of 30**
-- citations made by exactly one assistant: **187 of 210 (89%)**
-- domains agreed on by 3+ assistants: **3**
-
-Whether a given site is cited is largely a property of the individual retrieval
-run. Three consequences, all load-bearing for how this marketplace is built:
-
-1. No check separates cited from ignored sites, because the label is ~93% noise
-   at the pairwise level. Three independent attempts confirmed this.
-2. "Ignored by all assistants" usually means *not sampled*, not *defective* —
-   which is why most ignored sites carry no `critical` finding.
-3. **Tuning severities to correlate with citation would be fitting to noise.**
-   No severity in this report is calibrated against the cited/ignored label.
-
-### 4.5 Auditing the auditor — six defects found in our own reports
-
-The largest single source of accuracy gains was not new field research. It was
-asking three questions *across* the 47 reports the tool had already produced —
-questions no single report can answer.
-
-**"Which checks fire on everything?"** A finding present on ~100% of sites
-carries no information.
-
-| check | fired on | cause |
+| # | process | artefact |
 |---|---|---|
-| Template orphaned | **106%** | The breadth-first walk is capped at half the page budget, so most templates were sampled by sitemap fill and carried `depth == -1` *by construction*. The evidence line asserted "no internal link on the site points to them", which was untrue for most pages it named. Now consults the link graph. |
-| No related/next content | **96%** | "Links after the last `<p>`" is a fragile proxy: `blog.hubspot.com` places its `Related Articles` module *before* a trailing date paragraph, yielding zero onward links on a 10,500-word article. Now detects the module directly. |
+| 1 | **Tier A** — which URLs 5 assistants cite for 10 commercial queries, vs Google's top 10 | `tier_a_log.csv` (30 rows) |
+| 2 | **Tier B** — can an assistant retrieve one specific verifiable fact? | `tier_b_log.csv` (21) |
+| 3 | **Tier C** — does it resolve a name-colliding brand correctly? | `tier_c_log.csv` (9) |
+| 4 | **Tier D** — ask assistants *why* they didn't cite a page, then test every claim | `tier_d_log.csv` (8) |
+| 5 | **Calibration corpus** — HTML captured through the audit's own `Fetcher`, labelled cited/ignored | `measurements.csv`, `tests/fixtures/` |
+| 6 | **Access screen** — robots AI directives + UA-conditional serving across **all 266** domains | `access_screen.csv` |
+| 7 | **Matched cohorts** — two controlled cited-vs-ignored runs, site type held constant | `research/runners/` |
+| 8 | **False-positive sweep** — firing rate of every check across 47 generated reports | Findings 12, 14 |
+| 9 | **Blind prediction tests** — two cited/ignored pairs, prediction registered before the reveal | Finding 13 |
 
-**"Which checks never fire?"** `navigation_depth` and `visible_wayfinding` had
-produced **zero** findings across 47 reports. Both are correct code — fed
-synthetic pages at the right depth, both fire. The crawl never produced such
-pages: the measured depth distribution was **always `{-1, 0, 1}`**, because a
-homepage links to 100+ pages and the queue filled with depth-1 URLs before any
-depth-2 URL was dequeued. Bounding frontier fan-out to 2 links per page fixed
-it; both checks are now live.
+`tier_a_log.csv` is generated by `build_tier_a_log.py`, which *derives* the
+`ignored` column, so the overlap statistics cannot drift from the raw capture.
 
-**"Why did a 1,050-page site produce a 6-page audit?"** `khoj.city` 301s to
-`www.khoj.city`, and its sitemap declares 1,050 `www` URLs. The crawler scoped
-itself from the *requested* seed and matched hosts exactly, so the entire
-sitemap and link graph read as off-site — and `coverage` reported **no
-limitation**, so the report looked complete. Apex↔www redirects are extremely
-common, making this a generalisation bug that would have hit a large fraction of
-unseen sites. Fixed: 6 → 20 pages, 2 → 11 findings.
+### What it established
 
-Two smaller ones from the same sweep: a `low`-severity `/cart` finding was
-vetoing every site-wide recommendation (11 findings, **zero** recommendations),
-and the duplicate-title check was comparing a page against **itself** because
-`pages` is keyed by normalised URL while `page.url` is post-redirect.
+- **Ranking and citation are nearly disjoint.** 336 Google-ranked URLs → 27 assistant citations (**8.0%**). This is not an SEO audit.
+- **A cited fact must be literal rendered text.** Every Gemini citation for one query was a `#:~:text=` fragment anchored to an exact visible string, including a price. → `fact_explicitness`.
+- **`text_to_code_ratio` alone is not diagnostic.** The SSR-with-heavy-JS band overlaps the true-shell band, so `render_gap` requires `word_count` to fire too.
+- **Entity collision comes from name proximity, not common words.** "What is Bonsai?" resolved cleanly 3/3; "Tell me about Wiz" made ChatGPT answer entirely about **Wix**. → `entity_identity`.
+- **Some sites are uncited because robots.txt says so.** 3/65 ignored domains block every citation-critical crawler, vs **0/150** cited. Blocking only *secondary* crawlers occurs on 20.7% of **cited** domains — so that tier is scored `low`, not `high`.
+- **robots.txt policy ≠ what the server serves.** Six domains answer a browser `200` and an honest crawler `401/403/429`.
 
-**The pattern:** every one of these was the harness measuring *itself* — the
-crawl budget read as orphaning, the crawl budget read as shallow navigation, an
-exact host match splitting a site in two, a de-emphasised finding vetoing
-advice. None was visible in any individual report. All six are pinned by
-regression tests.
+### What it refuted — recorded, not buried
 
-### 4.6 One gap closed late: the brief's own example finding
+Each refutation prevented a check that would have false-positived on unseen sites.
 
-The three structured-data conditions were all site-wide — they pass as soon as
-*one* page anywhere carries markup. So a site whose homepage declares an
-`Organization` while every product page ships nothing read as healthy. That is
-precisely the brief's worked example ("No JSON-LD structured data on product
-pages; 0/12 contain schema.org markup") and it was **not detected at all**.
+- **Content density.** 4.2× gap shrank to **1.34× (p = 0.147)** once company size was controlled. No threshold tuned to it.
+- **First-party self-promotion.** The cited control does it harder — greensoul.online crowns its own chair "Best Overall 🏆" and was cited twice.
+- **Content-end orphaning as a citation signal.** Cohort #1 gave p = 0.046; cohort #2 gave **p = 0.259**. The severity raise was **reverted**.
+- **"Authority drives citation."** Turned out to be an artefact: 100% of the `ignored` set came from Google's top 10 *by construction*.
 
-Found on royalcanin.com: five product templates, no `Product` markup anywhere,
-and not one finding from the site-wide checks. Now a `high`, template-scoped
-condition — verified to stay silent on supertails.com, whose product pages carry
-`Product`, `Offer` and `AggregateRating`.
+### The bound on all of it
+
+Across 30 assistant pairs asked the **identical** query: mean citation overlap
+**0.073**, half the pairs share **zero** domains, **89%** of citations came from
+one assistant. Citation is substantially a property of the retrieval run.
+
+That doesn't weaken the findings above — a robots block is a robots block. It
+means this tool reports **verified barriers** and declines to sell a
+citation-probability score it cannot support.
+
+### Auditing the auditor
+
+Six defects were found not by new field research but by asking questions *across*
+the 47 reports the tool had already produced. All are detailed in
+`findings.md` §12–14 and pinned by regression tests.
+
+| question | what it found |
+|---|---|
+| *What fires on everything?* | orphan check at **106%** (measuring the crawl budget, not the site); content-end at **96%** (a fragile positional proxy) |
+| *What never fires?* | `navigation_depth` and `visible_wayfinding` — **0 findings in 47 reports**, because the walk never descended past depth 1 |
+| *Why did a 1,050-page site produce a 6-page audit?* | apex→www redirect split the origin; the entire sitemap read as off-site, and coverage reported **no limitation** |
+
+Plus: a `low` `/cart` finding vetoing every site-wide recommendation, a
+duplicate-title check comparing a page against **itself**, and — the brief's own
+worked example — **no check for a product template missing `Product` markup**,
+found on royalcanin.com (five product templates, zero markup).
+
+Every one was the harness measuring *itself*. None was visible in any single
+report.
 
 ---
-
-Coverage of every Round-2 Appendix concept (A-F) is mapped check-by-check in
-[`docs/round2-appendix-coverage.md`](docs/round2-appendix-coverage.md).
 
 ## 5. Severity: two axes, not one
 

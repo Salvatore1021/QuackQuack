@@ -74,7 +74,20 @@ narrower external check remains out of scope entirely (see below).
      by more than 180 days. An assistant citing the stale signal repeats a
      superseded "last updated" claim.
 
-4. **`external_corroboration`** (`scripts/checks/external_corroboration.py`)
+4. **`sameas_profiles`** (`scripts/checks/external_corroboration.py`) — the
+   slice of off-page corroboration that needs **no search provider**: the site
+   nominates its own corroborating sources in `Organization.sameAs`, and each
+   one is a URL that can simply be fetched.
+   - **medium** — a declared `sameAs` URL does not resolve. The external
+     profile the site itself nominates as proof of identity is gone, and it
+     fails silently because nothing on the site looks wrong.
+   - **low** — a `sameAs` resolves but contains no distinctive token from the
+     declared brand name. Scored `low` deliberately: a profile that renders its
+     name client-side can trip this without being wrong.
+   Capped at 5 profiles per audit, robots-gated and budget-charged like every
+   other request.
+
+5. **`external_corroboration`** (`scripts/checks/external_corroboration.py`)
    — **dependency-injected, off by default.** No search adapter ships with
    the marketplace and the CLI has no flag to enable one: confirming that the
    wider web mentions a brand is a quick manual search, and bundling a SERP
@@ -110,7 +123,7 @@ narrower external check remains out of scope entirely (see below).
      audit is unaffected and this check contributes only an honest
      `coverage.checks_skipped` line, same as before.
 
-5. **`superseded_claims_corroboration`** — **out of scope, not just skipped.**
+6. **`superseded_claims_corroboration`** — **out of scope, not just skipped.**
    Cross-checking whether *live assistants* (ChatGPT / Perplexity / Gemini)
    still repeat a specific stale fact requires querying those assistants
    directly, which stays a documented human protocol at

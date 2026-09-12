@@ -106,6 +106,36 @@ from common.schema import (SEVERITY_TO_PRIORITY, Coverage, Finding, Report,
 from common.sitemap import fetch_sitemaps
 
 
+def _run_detectors(crawl_result, sitemap, fetcher):
+    """Run all three detector skills over the current crawl_result.
+
+    Returns (findings, checks_run, checks_skipped). Split out so the render pass
+    can run the same suite twice - once over raw HTML, once over the rendered
+    DOM - without duplicating the dispatch logic.
+    """
+    findings_out: list[Finding] = []
+    checks_run: list[str] = []
+    checks_skipped: list[SkippedCheck] = []
+    crawl_render_findings: list[Finding] = []
+    for skill_id in _SKILLS:
+        module = _load_skill_run(skill_id)
+        if skill_id == "engagement-audit":
+            gapped = render_gapped_templates(crawl_render_findings, crawl_result)
+            findings, _ = module.run_checks(
+                crawl_result, sitemap, fetcher, counter_start=1,
+                render_gapped_templates=gapped,
+            )
+        else:
+            findings, _ = module.run_checks(crawl_result, sitemap, fetcher, counter_start=1)
+        if skill_id == "crawl-render-audit":
+            crawl_render_findings = findings
+        findings_out.extend(findings)
+        checks_run.extend(module.CHECKS_RUN)
+        for check_name, reason in getattr(module, "CHECKS_SKIPPED", ()):
+            checks_skipped.append(SkippedCheck(check=check_name, reason=reason))
+    return findings_out, checks_run, checks_skipped
+
+
 def _render_and_overwrite(crawl_result, budget: Budget, user_agent: str) -> None:
     """Run the JS render pass and overwrite pages[url] in-place with the
     rendered ParsedPage. Records raw measurements in crawl_result.raw_measurements
@@ -260,11 +290,25 @@ def audit(
     if not crawl_result.pages:
         return _unreachable_report(url, crawl_result, fetcher, budget)
 
-    # Optional post-crawl JS render pass. Snapshots the raw measurements so
-    # the js_dependent_content detector can compare against them, then
-    # overwrites pages[url] in-place with the JS-executed re-parse. Every
-    # existing detector then sees the rendered content.
+    # Optional post-crawl JS render pass.
+    #
+    # The detectors run over the RAW crawl first, always, and those findings are
+    # kept. That ordering is the whole point: the raw HTML is what a
+    # non-JS-executing crawler sees, and those crawlers are the audience this
+    # marketplace exists to model. Letting the rendered DOM replace the raw one
+    # before the checks run makes the report *rosier* on exactly the sites with
+    # the worst non-JS discoverability - measured on rtings.com, rendering
+    # silently removed two `high` render gaps, "most pages have no H1", "few
+    # onward links" and three "no action-oriented link" findings, every one of
+    # which is true for a crawler that does not execute JavaScript.
+    #
+    # So the render pass is additive: run the detectors again over the rendered
+    # DOM and keep only what the raw pass could not produce - the
+    # js_dependent_content diff, and the deferred checks that rendering lets
+    # resolve. Costs no extra network; the pages are already fetched.
+    raw_findings: list[Finding] = []
     if render:
+        raw_findings = _run_detectors(crawl_result, sitemap, fetcher)[0]
         _render_and_overwrite(crawl_result, budget, fetcher.user_agent)
 
     all_findings: list[Finding] = []
@@ -293,6 +337,11 @@ def audit(
         checks_run.extend(module.CHECKS_RUN)
         for check_name, reason in getattr(module, "CHECKS_SKIPPED", ()):
             checks_skipped.append(SkippedCheck(check=check_name, reason=reason))
+
+    if render and raw_findings:
+        # Raw-pass findings first, so they survive deduplication; the rendered
+        # pass contributes only what it uniquely discovered.
+        all_findings = raw_findings + all_findings
 
     merged = _renumber(_apply_citation_relevance(_dedupe_findings(all_findings)))
     recommendations = generate_recommendations(crawl_result, sitemap, merged)

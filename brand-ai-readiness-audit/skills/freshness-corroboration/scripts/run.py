@@ -38,12 +38,14 @@ from common.schema import Coverage, Finding, Report
 from common.sitemap import SitemapResult, fetch_sitemaps
 
 from checks.entity_identity import check_entity_identity
-from checks.external_corroboration import SearchFn, check_external_corroboration
+from checks.external_corroboration import (SearchFn, check_external_corroboration,
+                                          check_sameas_profiles)
 from checks.fact_freshness_delta import check_fact_freshness_delta
 from checks.modification_signals import check_modification_signals
 
 
-CHECKS_RUN = ["modification_signals", "entity_identity", "fact_freshness_delta"]
+CHECKS_RUN = ["modification_signals", "entity_identity", "fact_freshness_delta",
+              "sameas_profiles"]
 CHECKS_SKIPPED = [(
     "external_corroboration",
     "no search_fn was supplied - this bash-invoked script has no live search "
@@ -68,6 +70,7 @@ def run_checks(
         lambda c: check_modification_signals(crawl_result, sitemap, c),
         lambda c: check_entity_identity(crawl_result, c),
         lambda c: check_fact_freshness_delta(crawl_result, sitemap, c),
+        lambda c: check_sameas_profiles(crawl_result, fetcher, c),
         lambda c: check_external_corroboration(crawl_result, search_fn, c),
     ):
         # Checks that also report a CheckOutcome return a 3-tuple; the rest

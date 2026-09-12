@@ -102,22 +102,53 @@ def _should_collapse(children: Iterable[str], depth: int, threshold: int, root_t
 #: How many internal links a single page may contribute to the breadth-first
 #: frontier.
 #:
-#: Without a cap the walk never descends. A homepage links to 100+ pages, the
-#: queue fills entirely with depth-1 URLs, and ``nav_cap`` is exhausted before a
-#: single depth-2 URL is dequeued - measured across every audited site, the
-#: depth distribution was always {-1, 0, 1}. That silently made two checks
-#: impossible to trigger: ``navigation_depth`` (needs depth >= 3) and
-#: ``visible_wayfinding`` (needs depth >= 2) never fired once across 47 reports.
+#: **Derived, not tuned.** The value follows from what the walk is *for*. Its
+#: job is to measure click-depth from the homepage, and an instrument cannot
+#: measure a threshold it never reaches: `navigation_depth` scores a template as
+#: too deep at **3 clicks** - the long-standing three-click heuristic, chosen
+#: independently of this crawler - so the walk has to be able to reach depth 3
+#: inside the navigation half of the page budget.
 #:
-#: Bounding fan-out makes the walk do the job its docstring claims - *map
-#: navigation depth* - rather than enumerate the homepage's link list. Template
-#: breadth is not lost: that is ``_fill_templates``' job, driven by the sitemap.
+#: Breadth-first with fan-out ``f`` visits ``1 + f + f^2 + ...`` pages by depth.
+#: With the default ``nav_cap`` of 10, ``f = 2`` gives 1 + 2 + 4 + 3 across
+#: depths 0-3; ``f = 3`` exhausts the cap at depth 2 and makes the threshold
+#: unmeasurable. Two is therefore the largest fan-out that can observe the
+#: phenomenon the check defines.
 #:
-#: The value is set so the walk reaches depth 3 inside the default nav budget:
-#: with ``nav_cap`` = 10 a fan-out of 2 yields 1 + 2 + 4 + 3 pages at depths
-#: 0-3, which is the shallowest setting that lets ``navigation_depth`` fire at
-#: all. A fan-out of 3 exhausts the cap at depth 2.
-_MAX_FRONTIER_LINKS_PER_PAGE = 2
+#: An earlier version of this constant was picked simply because it made a check
+#: fire, which is the wrong direction of reasoning - the measurement should
+#: follow from the question, not the question from the measurement. It is
+#: recorded here because the value is the same either way and the justification
+#: is not.
+#:
+#: Without any cap the walk never descends at all: a homepage links to 100+
+#: pages, the queue fills with depth-1 URLs, and the cap is spent before one
+#: depth-2 URL is dequeued. Measured across every audited site, the depth
+#: distribution was always {-1, 0, 1}, leaving `navigation_depth` and
+#: `visible_wayfinding` unable to fire in 47 consecutive reports.
+#:
+#: Template breadth is not lost: that is ``_fill_templates``' job, driven by the
+#: sitemap rather than by the link walk.
+def _frontier_fan_out(nav_cap: int) -> int:
+    """Largest fan-out that still reaches depth 3 within ``nav_cap`` pages."""
+    for fan_out in range(4, 1, -1):
+        reach, budget, width = 0, nav_cap, 1
+        while budget > 0 and reach < 4:
+            take = min(width, budget)
+            if take <= 0:
+                break
+            budget -= take
+            reach += 1
+            width *= fan_out
+        if reach >= 4:          # depths 0,1,2,3 all reached
+            return fan_out
+    return 2
+
+
+#: Kept as a module constant for the default budget so the value is greppable
+#: and testable; ``crawl()`` recomputes it from the actual ``nav_cap``.
+_MAX_FRONTIER_LINKS_PER_PAGE = _frontier_fan_out(10)
+
 
 def same_site(a: str, b: str) -> bool:
     """Whether two URLs belong to the same site, ignoring a leading ``www.``.
@@ -352,7 +383,8 @@ class Crawler:
         known.add(seed_norm)
 
         nav_cap = max(1, int(self.budget.max_pages * nav_share))
-        self._breadth_first(seed_norm, origin, result, nav_cap)
+        fan_out = _frontier_fan_out(nav_cap)
+        self._breadth_first(seed_norm, origin, result, nav_cap, fan_out)
 
         # Templates are derived over everything known, not only what was fetched:
         # the sitemap usually reveals shapes the shallow walk never reached.
@@ -369,7 +401,8 @@ class Crawler:
 
     # -- phase 1 ------------------------------------------------------------
 
-    def _breadth_first(self, seed: str, origin: str, result: CrawlResult, cap: int) -> None:
+    def _breadth_first(self, seed: str, origin: str, result: CrawlResult, cap: int,
+                       fan_out: int = _MAX_FRONTIER_LINKS_PER_PAGE) -> None:
         queue: deque[tuple[str, int]] = deque([(seed, 0)])
         seen = {seed}
 
@@ -389,7 +422,7 @@ class Crawler:
 
             enqueued = 0
             for link in page.internal_links:
-                if enqueued >= _MAX_FRONTIER_LINKS_PER_PAGE:
+                if enqueued >= fan_out:
                     break
                 target = normalize_url(link.href)
                 if target in seen or not same_site(target, origin) or not looks_like_page(target):
